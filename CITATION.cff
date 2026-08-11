@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the article below."
+title: "HADES: Hierarchical Adversarially-Driven Escalation System for Adversarially-Robust Network Intrusion Detection"
+type: software
+authors:
+  - family-names: "Derhab"
+    given-names: "Abdelouahid"
+    affiliation: "Center of Excellence in Information Assurance (CoEIA), King Saud University, Riyadh, Saudi Arabia"
+    email: "abderhab@ksu.edu.sa"
+  - family-names: "Kerboua"
+    given-names: "Adlen"
+    affiliation: "LGMM Laboratory, University 20 Août 1955-Skikda, Skikda 21000, Algeria"
+  - family-names: "Seddari"
+    given-names: "Noureddine"
+    affiliation: "LICUS Laboratory, Dept. of Computer Science, University 20 Août 1955-Skikda, Algeria; Future Technology Laboratory, University of Parma, Italy"
+  - family-names: "Haniche"
+    given-names: "Anis"
+    affiliation: "SecDevOPS Consulting, Paris, France"
+  - family-names: "Hassan"
+    given-names: "Mohammad Mehedi"
+    affiliation: "Dept. of Information Systems, College of Computer and Information Sciences, King Saud University, Riyadh, Saudi Arabia"
+identifiers:
+  - type: doi
+    value: 10.32604/cmes.2026.086180
+    description: "Published article (Computer Modeling in Engineering & Sciences)"
+repository-code: "<add repo URL after creation>"
+license: MIT
+preferred-citation:
+  type: article
+  title: "HADES: Hierarchical Adversarially-Driven Escalation System for Adversarially-Robust Network Intrusion Detection"
+  journal: "Computer Modeling in Engineering & Sciences"
+  publisher:
+    name: "Tech Science Press"
+  doi: 10.32604/cmes.2026.086180
+  year: 2026

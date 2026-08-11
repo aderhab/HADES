@@ -1,0 +1,92 @@
+# Reference mirror of HADESConfig (scripts/01_config_imports.py).
+# NOT loaded at runtime — the notebook instantiates HADESConfig() directly with these
+# same defaults. Kept here as a single-glance parameter sheet for reviewers/readers.
+
+paths:
+  base_path: ASOC_Project
+  # data_dir / models_dir / results_dir derived from base_path in __post_init__
+
+protocols: [http, dns, ssh, ftp, tcpother, udpother]
+ae_protocol: tcpother
+input_dim: 83
+seed: 42
+
+tier1:
+  embed_dim: 64
+  num_heads: 4
+  num_layers: 4
+  ff_dim: 128
+  dropout: 0.1
+  lora_rank: 8
+  lora_scaling: 16          # trainable params = 12,968 (paper §3.1)
+
+tier2_securebert:
+  name: cisco-ai/SecureBERT2.0-base
+  lora_targets: [Wqkv, Wo]
+  lora_rank: 16
+  lora_scaling: 32
+  max_len: 512
+  use_sig_context: true     # MITRE ATT&CK signature-context prompt enrichment
+
+training:
+  batch_size: 256
+  lr: 1.0e-4
+  weight_decay: 0.01
+  grad_clip: 1.0
+  protocol_epochs: {http: 10, dns: 20, ssh: 40, ftp: 15, tcpother: 30, udpother: 10}
+
+adversarial:
+  eps_train: 0.05
+  eps_eval: 0.30
+
+thresholds:
+  # eq:bayes_threshold, lambda_cost = c_FN / c_FP = 5
+  lambda_cost: 5.0
+  clf_threshold: 0.8333       # tau*_cls = lambda/(lambda+1), Bayes-optimal (Elkan 2001)
+  esc_t1: 0.1667               # tau_esc1 = 1/(1+lambda), Bayes-optimal T1->T2 bound
+  esc_t2: 0.3333               # tau_esc2 = 2/(1+lambda), DESIGN CHOICE (not Bayes-optimal)
+  calibration_protocols: [ssh, tcpother, http]
+  calibration_recall_floor: 0.90
+
+cascade_fusion:
+  t3_w1: 0.30   # Tier-1 weight
+  t3_w2: 0.70   # Tier-2 weight
+  router_temperature: 3.0
+
+coevolution:
+  generations: 50
+  steps_per_gen: 15
+  exp3_gamma: 0.03
+  exp3_eta_amp: 3.0
+  eps_start: 0.20
+  eps_max: 0.50
+  eps_escalate_by: 0.10
+  eps_escalate_patience: 1
+  asr_escalate_floor: 0.05
+  buf_size: 50000
+  buf_mix: 0.5
+  tla_window: 5
+  tla_start_gen: 10
+  eps_protocol_caps: {http: 0.50, dns: 0.50, ftp: 0.45, udpother: 0.40, tcpother: 0.30, ssh: 0.35}
+  trades_beta_max: 6.0
+  trades_beta_min: 1.0
+  trades_grad_surgery: true
+  trades_max_grad_norm: 5.0
+  trades_min_f1_clean: 0.85
+  lambda_conf: 0.05           # entropy regularization weight, production value
+
+protocol_weights:             # surrogate weights, eq:surrogate, DESIGN CHOICE (not raw dataset shares)
+  http: 0.48
+  dns: 0.20
+  ftp: 0.12
+  ssh: 0.10
+  tcpother: 0.06
+  udpother: 0.04
+
+smote:
+  max_ratio: 10
+  min_samples: 100
+  overrides: {tcpother: 50, http: 3}
+
+secrets:
+  hf_token: "${HF_TOKEN}"     # read from environment — never commit a literal token here

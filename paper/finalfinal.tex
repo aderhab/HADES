@@ -1,0 +1,3387 @@
+%Tech Science Press — CMES submission
+%=================================================================
+\documentclass[journal,article,submit,moreauthors,pdftex]{Definitions/tsp}
+\input{Definitions/package}
+\include{Definitions/unicode}
+
+\usepackage{xcolor}
+\usepackage{soul}
+
+%=================================================================
+% Additional packages not loaded by TSP class
+% NOTE: hyperref is loaded internally by Definitions/package — do NOT add it again.
+% NOTE: cleveref must come after hyperref; since TSP owns hyperref, cleveref is omitted.
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{verbatim}
+
+%=================================================================
+% Theorem environments — provided by TSP class (capitalized names):
+% Theorem, Proposition, Corollary, Lemma, Definition, Remark, etc.
+% begin{Proposition}...\end{Proposition}, etc.
+% Proof environment provided by amsthm (loaded by TSP class).
+
+%=================================================================
+% Operators
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}
+
+%=================================================================
+% Notation macros
+\newcommand{\F}{\mathbf{f}}
+\newcommand{\X}{\mathcal{X}}
+\newcommand{\Y}{\mathcal{Y}}
+\newcommand{\A}{\mathcal{A}}
+\newcommand{\Eset}{\mathcal{E}}
+\newcommand{\Ddata}{\mathcal{D}}
+\newcommand{\Kdet}{\mathcal{K}}
+\newcommand{\Rob}{\mathcal{R}}
+\newcommand{\B}{\mathcal{B}}
+\newcommand{\Ione}{\mathbf{1}}
+
+\newcommand{\revision}[1]{{\color{black}{#1}}}
+
+%=================================================================
+% Internal fields (assigned by Editorial Office upon acceptance)
+\continuouspages{}
+\firstpage{1}
+\makeatletter
+\setcounter{page}{\@firstpage}
+\makeatother
+\pubvolume{0}
+\issuenum{0}
+\elocationid{0}
+\articlenumber{0}
+\pubyear{2026}
+\copyrightyear{2026}
+\datereceived{Day Month Year}
+\dateaccepted{Day Month Year}
+\dateonlinefirst{}
+\datepublished{Day Month Year}
+
+%=================================================================
+% Title — no acronyms allowed; HADES spelled out with acronym defined inline
+\Title{Hierarchical Adversarially-Driven Escalation System (HADES) for Network Intrusion Detection}
+
+% Authors
+\Author{Abdelouahid Derhab\textsuperscript{1,*},
+        Adlen Kerboua\textsuperscript{2},
+        Noureddine Seddari\textsuperscript{3,4},
+        Anis Haniche\textsuperscript{5} and
+        Mohammad Mehedi Hassan\textsuperscript{6}}
+
+\AuthorNames{Abdelouahid Derhab, Adlen Kerboua, Noureddine Seddari,
+             Anis Haniche and Mohammad Mehedi Hassan}
+
+\address{%
+\textsuperscript{1}Center of Excellence in Information Assurance (CoEIA),
+King Saud University, Riyadh, Saudi Arabia\\
+\textsuperscript{2}LGMM Laboratory, University 20 Août 1955-Skikda,
+Skikda 21000, Algeria\\
+\textsuperscript{3}LICUS Laboratory, Department of Computer Science,
+University 20 Août 1955-Skikda, Skikda 21000, Algeria\\
+\textsuperscript{4}Future Technology Laboratory, University of Parma,
+Parco Area delle Scienze 181/A, Parma 43124, Italy\\
+\textsuperscript{5}SecDevOPS Consulting, 61 rue de Lyon, 75012 Paris, France\\
+\textsuperscript{6}Department of Information Systems, College of Computer and
+Information Sciences, King Saud University, Riyadh, Saudi Arabia
+}
+
+\corres{Corresponding Author: Abdelouahid Derhab. Email: abderhab@ksu.edu.sa}
+
+%=================================================================
+% Abstract
+\abstract{%
+Machine learning has radically transformed network security, enabling
+intrusion detection systems capable of identifying malicious traffic
+with near-perfect accuracy on standard benchmarks. However, these systems
+remain critically vulnerable to adversarial examples — subtly manipulated
+inputs designed to escape detection — where performance can severely drop
+under minimal perturbation. This paper introduces the Hierarchical 
+Adversarially-Driven Escalation System (\textsc{HADES}), a framework that
+addresses this vulnerability through three coordinated mechanisms. First,
+dedicated detectors are trained for each network protocol, enabling each
+model to specialize in specific traffic patterns it will face in practice.
+Second, these detectors are continuously hardened by simulating an arms race
+between an attacking agent, which learns to find the most damaging evasion
+strategies, and a defending model that adapts in response, thus producing
+classifiers that remain robust across a wide range of attack types. Third,
+incoming traffic is routed through a cost-aware pipeline that reserves
+expensive analysis for uncertain or suspicious flows, keeping average
+processing time at 5.4~ms per batch on normal traffic. \textsc{HADES} is
+evaluated on CIC-IDS-2018, a large-scale real-world network dataset, and
+maintains near-perfect detection accuracy under both normal and adversarial
+conditions, with robustness verified across nine distinct attack strategies
+and 95\% bootstrap confidence intervals of maximum width 0.0007.%
+}
+
+%=================================================================
+% Keywords
+\keyword{network intrusion detection; adversarial robustness;
+adversarial training; protocol-stratified detection;
+multi-tier cascade; parameter-efficient learning}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{document}
+
+% ══════════════════════════════════════════════════════════════════════════
+\section{Introduction}
+\label{sec:introduction}
+% ══════════════════════════════════════════════════════════════════════════
+
+Network intrusion detection systems (NIDS) form a critical line of
+defense against cyberattacks, monitoring traffic in real time to detect
+suspicious or malicious activity, and enabling timely responses to reduce
+potential harm.
+The advent of deep learning has significantly improved detection
+performance, i.e., modern ML-based NIDS routinely exceed 99\% F1-score on
+widely used benchmarks such as CIC-IDS-2017 and
+CIC-IDS-2018~\cite{ennaji2024robustness}, establishing the viability
+of data-driven detection at scale. However, this strong overall performance
+masks a critical vulnerability.
+Adversarial examples, i.e., inputs altered with imperceptibly small,
+intentionally crafted perturbations, can lead even high-performing systems
+to misclassify malicious traffic as benign.
+Recent evaluations report F1-score drops of more than 60 percentage points
+under low-cost adversarial attacks~\cite{ennaji2024robustness,tafreshian2025defensive},
+a vulnerability that grows more consequential as network volumes push beyond
+100~Gbps in 6G and IoT environments~\cite{c2tids2024} and as attackers
+increasingly incorporate evasion into their
+toolkits~\cite{abdelaty2021gadot}.
+
+Closing this robustness gap is non-trivial for three reasons that, to the
+best of the authors' knowledge, no prior system addresses jointly.
+First, existing adversarial defenses for NIDS, including
+GADoT~\cite{abdelaty2021gadot}, the Evolving Adversarial Training
+framework~\cite{affan2024eat}, and recent ensemble
+approaches in~\cite{ensemble2025}, are hardened against a single, fixed
+attack algorithm. A rational adversary, however, will adaptively switch
+evasion strategies to target whichever detector is 
+least robust. This work shows empirically that this strategic flexibility 
+creates an F1-score gap of up to 0.56 on a single protocol before hardening, 
+meaning that single-strategy robustness evaluations substantially overestimate 
+real-world resilience.
+Second, real network traffic is not drawn from a single statistical
+distribution. Protocols such as HTTP, DNS, SSH, and FTP exhibit
+fundamentally different flow characteristics, attack vectors, and class
+imbalance ratios~\cite{c2tids2024,metaids2024}.
+Training a single unified detector across all protocols forces a statistical
+compromise, leaving each protocol's decision boundary suboptimally defined
+and disproportionately vulnerable to a targeted adversary.
+Third, no existing work formalizes the cost of routing flows through
+detectors of different complexities. A lightweight detector can classify a
+batch of 256 flows in under 2~ms, while a language-model-based investigator
+requires orders of magnitude more time for the same
+batch~\cite{securebert}.
+Applying the heaviest model to all traffic is computationally indefensible
+at this scale, yet current multi-tier
+architectures~\cite{c2tids2024,metaids2024} rely on static, heuristic
+routing rules with no formal cost-optimality guarantee.
+This paper introduces \textsc{HADES} (Hierarchical Adversarially-Driven
+Escalation System), a framework that addresses all three limitations within
+a unified optimization objective.
+The central insight is that adversarial robustness, protocol
+specialization, and inference cost are interdependent rather than
+independent and must be optimized jointly.
+\textsc{HADES} implements this optimization objective through three
+coordinated pillars:
+(1) Protocol-specific detectors are trained using parameter-efficient
+adaptation~\cite{hu2022lora}, giving each model a compact footprint tuned
+to the statistical structure of its target protocol;
+(2) These detectors are then hardened through a co-evolutionary training
+loop in which an adaptive adversarial agent, guided by a bandit algorithm
+that learns which attack strategies are most
+damaging~\cite{auer2002nonstochastic}, competes against a defending model
+that adjusts its robustness objective in
+response~\cite{zhang2019theoretically}; and
+(3) Incoming flows are routed through a three-tier cascade governed by a
+formally derived confidence threshold: flows that the lightweight detector
+classifies with high certainty exit immediately, while uncertain or
+suspicious flows are escalated to progressively more powerful but more
+costly models, thereby minimizing mean processing time on benign traffic.
+
+The main contributions of this paper are threefold:
+\begin{itemize}
+
+\item A formal vocabulary is introduced for strategy-distribution robustness,
+and it is proven that worst-case robustness equals the strategy-distribution metric
+for a fixed detector, with the training-time consequence that a fixed attack
+curriculum systematically misses the evolving worst case.
+
+\item \textsc{HADES} is designed and implemented, integrating
+protocol-stratified LoRA detectors\footnote{The attention-layer adapter is
+a LoRA-inspired rank-$r$ output-residual, not a QKV-factored LoRA in the
+sense of~\cite{hu2022lora}; the exact formulation and the reason for the
+naming choice are given in Section~\ref{subsec:arch_p2}.}, a
+co-evolutionary Red-Blue adversarial
+training loop, and a Bayes-optimal confidence-gated escalation cascade.
+
+\item The proposed method is evaluated on the CIC-IDS-2018 dataset. The results show
+near-perfect clean and adversarial F1 scores with 95\% bootstrap confidence
+intervals of maximum width 0.0007. The traffic is routed through a
+cost-aware pipeline that reserves expensive analysis for uncertain or
+suspicious flows, yielding an average processing time of 5.4~ms per batch
+on normal traffic.
+\end{itemize}
+
+The remainder of the paper is organized as follows.
+Section~\ref{sec:related} reviews related work on adversarial robustness in
+intrusion detection, hierarchical detection, language models as reasoning
+engines, and bandit-based adaptive adversaries.
+Section~\ref{sec:foundations} establishes the mathematical
+foundations of \textsc{HADES}, covering the detection setting, the adaptive
+adversary model, the robustness metrics, the minimax optimization problem,
+and the three-pillar decomposition.
+Section~\ref{sec:architecture} describes the system composition, detailing
+the LoRA-stratified Transformer Detector (Pillar~1), the co-evolutionary
+Red-Blue training loop (Pillar~2), and the Bayes-optimal cost-sensitive
+escalation cascade (Pillar~3).
+Section~\ref{sec:experiments} reports the experimental evaluation on
+CIC-IDS-2018, covering stratified vs.\ unified robustness gaps,
+strategy-distribution robustness against nine adversarial strategies,
+routing cost and escalation efficiency, and a consolidated component
+ablation.
+Section~\ref{sec:conclusion} concludes and identifies eleven future research directions.
+
+% ══════════════════════════════════════════════════════════════════════════
+\section{Related Work}
+\label{sec:related}
+% ══════════════════════════════════════════════════════════════════════════
+
+The literature study is organized along four dimensions corresponding to the
+three pillars of \textsc{HADES}, adding the cross-cutting concern of
+distributional generalization.
+
+\subsection{Adversarial Robustness in Network Intrusion Detection}
+\label{subsec:rel_robustness}
+
+The adversarial vulnerability of ML-based NIDS has been extensively
+documented.
+Ennaji et al.~\cite{ennaji2024robustness} showed that models achieving
+above 99\% F1-score on CIC-IDS-2017 and UNSW-NB15 collapse by more than
+60 percentage points under low-budget gradient-based or generative
+perturbations, identifying evasion attacks as the dominant failure mode.
+
+Tafreshian et al.~\cite{tafreshian2025defensive} confirmed this
+brittleness across multiple architectures and noted that worst-case
+performance drops are consistently underestimated when evaluation relies on
+a single attack algorithm.
+
+In GADoT~\cite{abdelaty2021gadot}, the authors use a generative adversarial
+network to synthesize evasive DDoS flows for adversarial training.
+A related generative line is followed by Alshehri et
+al.~\cite{alshehri2025wgan}, who couple a Wasserstein GAN with an
+autoencoder to harden IoT intrusion detection against distributional
+irregularities; as with GADoT, robustness is obtained with respect to a
+fixed generative perturbation process rather than to an adversary that
+reselects its strategy in response to the current detector.
+The Evolving Adversarial Training (EAT) framework
+from~\cite{affan2024eat} advances this further by combining continuous
+model evolution with a hand-crafted curriculum over gradient-based attack
+variants, scheduling increasingly aggressive perturbations over training
+epochs.
+The ensemble defense designed by Awad et al.~\cite{ensemble2025} stacks
+adversarially trained base classifiers evaluated on the CIC-IDS-2018
+dataset. All three previously mentioned systems share a fundamental
+assumption: the attacker commits to a fixed perturbation algorithm or a
+pre-specified sequence, leaving open the question of how a detector should
+behave when the adversary freely switches between strategies.
+Zhang et al.~\cite{zhang2019theoretically} provided the theoretically
+principled robustness-accuracy training objective used as the basis of the
+defending model in \textsc{HADES}, but they do not address strategy
+diversity or the possibility that the worst-case attack shifts over the
+course of training.
+
+Certified robustness via randomized smoothing~\cite{cohen2019certified}
+provides provable robustness guarantees under Gaussian noise. However, the
+perturbation model relevant to network flow classification is bounded by the
+infinity norm rather than the Euclidean norm, making smoothing-based
+certificates inapplicable without significant adaptation.
+
+\subsection{Hierarchical and Resource-Adaptive Detection}
+\label{subsec:rel_tiering}
+
+The computational constraints of real-time network monitoring have
+motivated hierarchical detection architectures.
+In C2T-IDS~\cite{c2tids2024}, authors implement a two-tier design in which
+a lightweight ensemble handles real-time binary classification while a
+deeper model performs multi-class attack diagnosis for flagged flows.
+Similarly, Meta-IDS~\cite{metaids2024} introduces a multi-stage pipeline
+that varies model depth and computational budget in response to traffic
+volume peaks.
+Both systems assign flows to tiers based on input-side features, such as
+packet headers or traffic volume thresholds, rather than based on the
+detector's uncertainty about a specific sample.
+A structurally ambiguous flow is thus processed at whatever tier the
+routing rule assigns it, with no mechanism to escalate based on prediction
+confidence.
+Neither system provides a formal cost-optimality argument for its routing
+policy. In particular, neither connects routing decisions to the principled
+cost-sensitive classification framework of
+Elkan~\cite{elkan2001foundations} that underlies the escalation gate of
+\textsc{HADES}.
+
+\subsection{Language Models as Reasoning Engines for NIDS}
+\label{subsec:rel_llm}
+
+SecureBERT~\cite{securebert} is a BERT-based encoder pre-trained on
+a cybersecurity corpus, including vulnerability descriptions, threat reports,
+and network logs, yielding representations that capture the semantic attack
+context beyond what statistical flow features encode.
+Adjewa et al.~\cite{llmids2024} demonstrated that fine-tuned language
+models can detect low-and-slow attacks, such as slow HTTP POST and DNS
+tunneling, which statistical classifiers miss, achieving 95.6\% accuracy
+on IoT traffic.
+As the network throughput exceeds 100~Gbps, a language model that requires
+orders of magnitude more inference time per batch than a lightweight
+classifier cannot sustain real-time operation.
+\textsc{HADES} resolves this concern by positioning SecureBERT as a
+high-accuracy fallback that receives only suspicious flows for which the
+lightweight Tier-1 model produces a low-confidence prediction, thereby
+formalizing the cost-accuracy trade-off that prior language-model-based IDS
+work leaves implicit. In \textsc{HADES}, parameter-efficient fine-tuning
+via Low-Rank Adaptation~\cite{hu2022lora} is applied to SecureBERT,
+enabling adaptation to the network traffic distribution with a small number
+of additional trainable parameters.
+
+\subsection{Protocol Stratification and Adaptive Attack Selection}
+\label{subsec:rel_stratification}
+
+The heterogeneity of network protocols has received limited attention as a
+first-class design dimension in intrusion detection.
+Most benchmarked systems train a single classifier on the joint traffic
+distribution, implicitly assuming that a shared decision boundary
+adequately serves all protocol subspaces.
+This assumption is violated when class imbalance ratios, attack vector
+distributions, and feature relevance differ substantially across protocols,
+as they do in CIC-IDS-2018 (attack traffic proportions range from 38.6\%
+for SSH to 92.8\% for HTTP).
+Low-Rank Adaptation (LoRA)~\cite{hu2022lora} was originally introduced for
+large language model fine-tuning; the same decomposition principle transfers
+directly to the network flow classification setting, enabling per-protocol
+specialization with a small fraction of additional trainable parameters per
+model.
+To the best of the authors' knowledge, no prior work applies this technique to
+protocol-stratified intrusion detection.
+Transformer- and ViT-based detectors have also been applied to IoT
+intrusion detection~\cite{sana2024vit}, high-performance detection with a
+hybrid split-attention/Transformer architecture
+in~\cite{zhu2025splitattention}, reinforcement-learning DDoS
+detection in consumer IoT healthcare in~\cite{yang2025},
+data-analytic insider-threat detection in IoT in~\cite{khan2019insider},
+hybrid data-balancing IDS for IoT in~\cite{mallikarjun2026}, and
+machine-learning IDS for vehicular ad-hoc networks
+in~\cite{ragunthar2026vanet}.
+
+On the attack-generation side, the EAT framework~\cite{affan2024eat}
+cycles through a fixed sequence of gradient-based attack variants without
+any feedback from the current detector's vulnerability profile: the
+curriculum is determined before training begins and does not change
+according to strategies that currently pose the greatest threat.
+\textsc{HADES} takes a fundamentally different approach, using a bandit
+algorithm~\cite{auer2002nonstochastic} that updates the probability of
+selecting each attack strategy based on how damaging it proves at each
+training step.
+This adaptive selection concentrates training pressure on the detector's
+current weakest point, tracking the non-stationary worst-case strategy as
+the model evolves.
+The bandit regret bound holds against adversarial, non-stationary reward
+sequences, guaranteeing sub-linear regret relative to the best fixed
+strategy in hindsight.
+
+Previous work has demonstrated that models achieving state-of-the-art
+performance on CIC-IDS-2017 can degrade near-randomly on CIC-IDS-2018 due
+to distributional shift~\cite{irislab2024}.
+EADA~\cite{eada2024} addresses cross-dataset generalization by learning
+protocol-invariant features through domain-adversarial training, improving
+the transfer F1-score at the cost of within-distribution adversarial
+robustness.
+
+\subsection{Comparison with Related Work}
+\label{subsec:rel_summary}
+
+Table~\ref{tab:related} compares \textsc{HADES} against the most closely
+related systems across the following six criteria:
+\begin{itemize}
+\item \textbf{Adv.\ Train.}: It indicates the use of adversarial training
+of any kind.
+\item \textbf{Multi-Proto.}: It indicates the use of per-protocol
+specialized models or multi-protocol coverage.
+\item \textbf{Adapt.\ Atk.}: It indicates the use of an adaptive attack
+strategy selection (bandit/evolutionary).
+\item \textbf{Tiered Arch.}: It indicates the use of a cascade or
+multi-tier detection architecture.
+\item \textbf{Cost-Aware}: It indicates the use of uncertainty-driven
+routing with formal cost-optimality.
+\item \textbf{NLP/LLM}: It indicates the use of a language model as a
+detection component.
+\end{itemize}
+
+EAT receives partial credit for multi-strategy training because it cycles
+through a curriculum of attack variants, but the curriculum is fixed before
+the training and does not respond to the detector's evolving vulnerability
+profile.
+C2T-IDS and Meta-IDS receive partial credit for cost-aware routing because
+they implement multi-tier architectures, but without the formal
+cost-optimality criterion~\cite{elkan2001foundations} or confidence-based
+escalation that \textsc{HADES} formalizes.
+
+\begin{table}[htbp]
+\centering
+\caption{Comparison of representative NIDS systems across six dimensions.
+\checkmark~= satisfied; $\circ$~= partially; --~= absent.}
+\label{tab:related}
+\begin{tabular}{lcccccc}
+\toprule
+System &
+  \shortstack{Adv.\\Train.} &
+  \shortstack{Multi-\\Proto.} &
+  \shortstack{Adapt.\\Atk.} &
+  \shortstack{Tiered\\Arch.} &
+  \shortstack{Cost-\\Aware} &
+  \shortstack{NLP/\\LLM} \\
+\midrule
+GADoT~\cite{abdelaty2021gadot}             & \checkmark & --         & --         & --         & --         & -- \\
+EAT~\cite{affan2024eat}                    & \checkmark & --         & $\circ$    & --         & --         & -- \\
+Ensemble~\cite{ensemble2025}               & $\circ$    & --         & --         & --         & --         & -- \\
+C2T-IDS~\cite{c2tids2024}                  & --         & --         & --         & \checkmark & $\circ$    & -- \\
+Meta-IDS~\cite{metaids2024}                & --         & $\circ$    & --         & \checkmark & $\circ$    & -- \\
+LLM-IDS~\cite{llmids2024}                  & --         & --         & --         & --         & --         & \checkmark \\
+IRIS~\cite{irislab2024}                    & --         & $\circ$    & --         & --         & --         & -- \\
+EADA~\cite{eada2024}                       & $\circ$    & $\circ$    & --         & --         & --         & -- \\
+Ennaji~et~al.~\cite{ennaji2024robustness}  & --         & --         & --         & --         & --         & -- \\
+\midrule
+\textbf{HADES} (ours)                      & \checkmark & \checkmark & \checkmark & \checkmark & \checkmark & \checkmark \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ══════════════════════════════════════════════════════════════════════════
+\section{Formal Foundations of HADES}
+\label{sec:foundations}
+% ══════════════════════════════════════════════════════════════════════════
+
+\subsection{Detection Setting}
+\label{subsec:setting}
+
+Let $\X = \mathbb{R}^d$ be the feature space of network flows, and let
+$\Y = \{0, 1\}$ denote the label space ($0$: benign, $1$: attack).
+The traffic space is partitioned into $P$ disjoint protocol subspaces
+$\{\X_p\}_{p=1}^{P}$; each flow is drawn from a protocol-specific
+distribution $\Ddata_p$ over $\X_p \times \Y$.
+
+A \emph{detector} is a function $f : \X \rightarrow [0, 1]$ mapping a flow
+to its estimated attack probability; the hard classifier at threshold
+$\tau \in (0,1)$ is
+\begin{equation}
+    h_{f,\tau}(x) \;=\; \Ione[f(x) \geq \tau].
+    \label{eq:hard_classifier}
+\end{equation}
+
+A \emph{stratified detector family} $\F = \{f_p\}_{p=1}^{P}$ assigns a
+dedicated detector to each protocol subspace.
+For routing decisions, the method uses the \emph{confidence-based uncertainty}
+\begin{equation}
+    u_p(x) \;=\; 1 \;-\; 2\,|f_p(x) - 0.5| \;\in\; [0,1],
+    \label{eq:uncertainty}
+\end{equation}
+where $u_p(x) = 0$ is maximum confidence and $u_p(x) = 1$ is maximum
+uncertainty.
+$u_p(x)$ is adopted as a cheap, monotone escalation proxy.
+
+\subsection{The Adaptive Adversary Model}
+\label{subsec:adversary}
+
+\begin{Definition}[Perturbation Budget]
+\label{def:budget}
+Given $x \in \X_p$ and $\varepsilon > 0$, the adversarial feasibility set is
+\begin{equation}
+    \B_{\varepsilon}(x) \;=\;
+    \{\, x' \in \X_p : \|x' - x\|_\infty \leq \varepsilon \,\}.
+    \label{eq:budget}
+\end{equation}
+The constraint $x' \in \X_p$ enforces semantic validity: cross-protocol
+perturbations are not physically realizable.
+\emph{Note:} when attacks are generated in continuous $\mathbb{R}^d$
+without explicit per-feature feasibility constraints, perturbed vectors
+may fall outside the manifold of realizable network flows; robustness
+estimates should then be interpreted as worst-case bounds within the
+$\ell_\infty$ ball rather than as robustness to physically possible
+adversarial traffic.
+\end{Definition}
+
+\noindent Throughout, $\varepsilon_{\max}$ denotes the evaluation budget at
+which worst-case robustness is assessed; its concrete value is an
+operator-specified parameter stated at each point of use.
+
+\begin{Definition}[Attack Strategy and Strategy Pool]
+\label{def:strategy}
+An attack strategy $a \in \A$ produces an adversarial example
+$x^{\mathrm{adv}} = a(f_p, x, \varepsilon) \in \B_{\varepsilon}(x)$.
+The strategy pool $\A = \{a_1, \ldots, a_K\}$ is a finite set of
+perturbation algorithms; $\mathcal{A}_{\mathrm{train}} \subseteq \A$
+denotes the sub-pool used during adversarial training.
+The theoretical guarantees hold for any finite $\A$; the concrete
+instantiation is an operator choice given in
+Section~\ref{sec:architecture}.
+\end{Definition}
+
+\begin{Definition}[Adaptive Adversary]
+\label{def:adaptive_adversary}
+An adaptive adversary maintains a \emph{mixed strategy}
+$\pi \in \Delta(\A)$ and selects $a \sim \pi$ at each interaction to
+maximize detection loss.
+All prior IDS adversarial training work implicitly restricts $\pi$ to a
+Dirac mass $\delta_{a_i}$ on a single
+strategy~\cite{abdelaty2021gadot,affan2024eat,ensemble2025};
+\textsc{HADES} makes no such assumption.
+\end{Definition}
+
+\subsection{Robustness Metrics}
+\label{subsec:robustness}
+
+\begin{Definition}[Single-Strategy Robustness]
+\label{def:ssr}
+The adversarial F1 of $f_p$ under strategy $a$ at budget $\varepsilon$ is
+the population-level F1 score $R_{a,\varepsilon}(f_p)$, where precision
+and recall are computed over $(x,y) \sim \Ddata_p$ after applying
+$a(f_p, x, \varepsilon)$ to all flows.
+Two conventions hold throughout: (i)~attacks are applied to all flows,
+capturing both evasion and false-triggering; (ii)~the true label $y$ is
+invariant within $\B_\varepsilon(x)$.
+$R_a(f_p)$ denotes the case $\varepsilon = \varepsilon_{\max}$.
+\end{Definition}
+
+\begin{Definition}[Strategy-Distribution Robustness]
+\label{def:sdr}
+The \emph{strategy-distribution robustness} (SDR) of $f_p$ is
+\begin{equation}
+    \Rob(f_p) \;=\;
+    \min_{\pi\,\in\,\Delta(\A)}\;
+    \mathbb{E}_{a\,\sim\,\pi}\!\left[
+    R_{a,\varepsilon_{\max}}(f_p)\right].
+    \label{eq:sdr}
+\end{equation}
+\end{Definition}
+
+\begin{Proposition}[SDR Collapses to Worst-Case]
+\label{prop:collapse}
+Since $\mathbb{E}_{a \sim \pi}[R_{a,\varepsilon_{\max}}(f_p)]$ is linear
+in $\pi$, its minimum over the compact convex set $\Delta(\A)$ is attained
+at a vertex $\delta_{a_i}$, giving
+\begin{equation}
+    \Rob(f_p)
+    \;=\; \min_{a\,\in\,\A}\; R_{a,\varepsilon_{\max}}(f_p).
+    \label{eq:collapse}
+\end{equation}
+\end{Proposition}
+
+\begin{proof}
+Extreme points of $\Delta(\A)$ are $\{\delta_{a_i}\}_{i=1}^K$;
+a linear objective on a compact convex polytope is minimized at a vertex.
+\end{proof}
+
+\noindent Proposition~\ref{prop:collapse} is a restatement of a standard
+LP fact included only to fix vocabulary
+($\Rob(f_p) = \min_a R_a(f_p)$).
+The substantive consequence for training is non-stationarity:
+
+\begin{Proposition}[Non-Stationary Worst-Case Tracking]
+\label{prop:nonstat}
+Let $\{f_p^{(t)}\}_{t=0}^{T-1}$ be the sequence of per-generation
+detectors produced by a co-evolutionary loop, and let
+$a_t^\star = \argmin_{a \in \A} R_{a,\varepsilon}(f_p^{(t)})$ denote the
+per-generation worst-case strategy.
+If $|\{a_t^\star : t \in [T]\}| > 1$, then any fixed-strategy curriculum
+$\pi_t = \delta_{a_j}$, where $a_j \in \A$ is a single strategy committed
+to before training and $\delta_{a_j}$ is the Dirac point mass on $a_j$,
+covers $a_t^\star$ in strictly fewer
+generations (in expectation) than any mixed strategy satisfying
+$\pi_t(a_t^\star) \geq 1/K$ for all $t$.
+\end{Proposition}
+
+\begin{proof}[Proof sketch]
+Under $\pi_t = \delta_{a_j}$, the defending model receives gradient
+signals from $a_j$ at every generation; generations where
+$a_j \neq a_t^\star$ contribute no pressure toward closing the true
+worst-case gap.
+A mixed strategy with an exploration floor $\gamma > 0$ allocates positive
+mass to every strategy at every $t$, so the expected number of generations
+in which the defender sees $a_t^\star$ is at least $T/K$, compared to at
+most $|\{t : a_t^\star = a_j\}|$ for the fixed curriculum.
+\end{proof}
+
+\noindent Proposition~\ref{prop:nonstat}
+is the core motivation for the Exp3 (Exponential-weight algorithm for Exploration 
+and Exploitation)~\cite{auer2002nonstochastic} loop: the worst-case strategy
+ \emph{shifts during training} and cannot
+be tracked by a committed fixed curriculum.
+
+\begin{Proposition}[Strategy-Distribution Robustness Gap]
+\label{prop:gap}
+For any $f_p$ and any $a_i \in \A$,\;
+$\Rob(f_p) \leq R_{a_i,\varepsilon_{\max}}(f_p)$.
+The gap $\Delta_{a_i}(f_p) = R_{a_i}(f_p) - \Rob(f_p) \geq 0$ quantifies
+the overestimation produced by single-strategy evaluation.
+\end{Proposition}
+
+\begin{proof}
+Immediate from Proposition~\ref{prop:collapse}.
+\end{proof}
+
+\begin{Definition}[Strategy-Mixture Robustness]
+\label{def:phi_fp}
+For any mixture $\pi \in \Delta(\A)$, the \emph{$\pi$-mixture robustness}
+of $f_p$ is $\mathbb{E}_{a\sim\pi}[R_{a,\varepsilon}(f_p)]$.
+The quantity reported throughout this paper, denoted
+$\Phi_{\mathrm{fp}}$, is the \emph{uniform} mixture over the
+fixed evaluation pool $\A$ ($|\A| = K$):
+\begin{equation}
+    \Phi_{\mathrm{fp}}(f_p) \;=\; \mathbb{E}_{a \sim \mathrm{Unif}(\A)}\!\left[
+    R_{a,\varepsilon}(f_p)\right]
+    \;=\; \frac{1}{K}\sum_{a \in \A} R_{a,\varepsilon}(f_p).
+    \label{eq:phi_fp}
+\end{equation}
+The subscript ``fp'' denotes \emph{fixed pool}: the average is taken over
+the fixed nine-strategy evaluation pool with equal weights, and does
+\emph{not} depend on the weights learned by Exp3.
+For completeness, the corresponding Exp3-weighted quantity obtained from
+the final bandit weights $\pi^\star \in \Delta(\A)$ produced by the
+co-evolutionary loop is
+\begin{equation}
+    \Phi^{\mathrm{Exp3}}(f_p) \;=\; \sum_{a \in \A} \pi^\star_a\,
+    R_{a,\varepsilon}(f_p),
+    \label{eq:phi_exp3}
+\end{equation}
+which is logged as a training diagnostic only and is never used as an
+evaluation metric in this paper; every value labelled $\Phi$ or
+$\Phi_{\mathrm{fp}}$ in Section~\ref{sec:experiments} is the uniform
+average of Equation~\eqref{eq:phi_fp}.
+Both satisfy $\Phi_{\mathrm{fp}}(f_p) \geq \Rob(f_p)$ and
+$\Phi^{\mathrm{Exp3}}(f_p) \geq \Rob(f_p)$, with equality for
+$\Phi^{\mathrm{Exp3}}$ if and only if $\pi^\star$ concentrates on the
+per-protocol worst-case strategy.
+In the Experiments section, both $\Phi_{\mathrm{fp}}$ (the pool-average
+metric) and $\Rob(f_p) = \min_a R_a(f_p)$ (the true worst-case guarantee)
+are reported.
+\end{Definition}
+
+\begin{Definition}[Portfolio Robustness]
+\label{def:portfolio}
+\begin{equation}
+    \Rob_{\mathrm{portfolio}}(\F)
+    \;=\; \min_{p\,\in\,[P]}\; \Rob(f_p)
+    \;=\; \min_{p}\, \min_{a}\; R_{a,\varepsilon_{\max}}(f_p).
+    \label{eq:portfolio}
+\end{equation}
+A meta-adversary concentrating on the weakest protocol achieves
+system-level attack success bounded below by
+$1 - \Rob_{\mathrm{portfolio}}(\F)$.
+\end{Definition}
+
+\paragraph{On portfolio equalization.}
+Independent per-protocol training provides no direct mechanism to equalize
+$\{\Rob(f_p)\}$: each $f_p$ is hardened in isolation, with no
+cross-protocol loss term redistributing gradient pressure toward the weakest
+protocol.
+The traffic-weighted surrogate (Equation~\eqref{eq:surrogate}) provides
+indirect equalization by weighting each protocol's loss by its deployment
+importance $w_p$, but does not enforce a floor on $\min_p \Rob(f_p)$
+directly.
+A portfolio-equalizing loss with adaptive per-protocol weights could
+redistribute pressure toward weak protocols, but would require shared
+parameters across $\F$ and is incompatible with the strict stratification
+assumption; this is deferred to future work.
+
+\subsection{The HADES Optimization Problem}
+\label{subsec:optimization}
+
+A \textsc{HADES} system consists of a stratified detector family $\F$,
+a routing policy $\rho : \X \times [0,1] \rightarrow \Kdet$ that maps each
+flow and its attack-probability score to a tier
+$k \in \Kdet = \{k_1, \ldots, k_M\}$ at cost
+$c(k_1) \leq \cdots \leq c(k_M)$, and a training procedure $\mathcal{T}$.
+
+Since the per-protocol detectors $\{f_p\}$ are independent, a rational
+meta-adversary concentrates its full budget on the weakest protocol
+$p^* = \argmin_p \min_a R_{a,\varepsilon_{\max}}(f_p)$.
+Under this concentration, the inner maximization over
+$\Delta(\A \times \Eset)$ reduces to a pure protocol-and-strategy choice,
+where $\Eset$ denotes the set of admissible per-protocol perturbation
+budgets $\{\varepsilon_p\}_{p=1}^P$.
+
+\begin{Definition}[HADES Optimization]
+\label{def:hades}
+Find $(\F^*,\rho^*,\mathcal{T}^*)$ solving
+\begin{equation}
+\boxed{
+    \min_{\F,\,\rho,\,\mathcal{T}}\;
+    \max_{\mu\,\in\,\Delta(\A \times \Eset)}\;
+    \mathbb{E}_{\substack{p\sim w,\;(x,y)\sim\Ddata_p \\
+                      (a,\varepsilon_p)\sim\mu}}\!\left[
+    \lambda_{\mathrm{obj}} \cdot c\!\left(\rho(x,\,f_p(x))\right)
+    -
+    R_{a,\varepsilon_p}(f_p)
+    \right]
+}
+\label{eq:hades}
+\end{equation}
+subject to portfolio floor
+$\min_{p,a}\,R_{a,\varepsilon_{\max}}(f_p) \geq \alpha_{\mathrm{portfolio}}$
+and per-protocol clean F1 floor
+$\mathrm{F1}(h_{f_p,\tau}) \geq 1-\alpha_{\mathrm{clean}}$,
+where $\alpha_{\mathrm{portfolio}}, \alpha_{\mathrm{clean}} \in (0,1)$ are
+operator-specified tolerance constants,
+$w = (w_p)_{p=1}^P$ are protocol importance weights
+(Equation~\eqref{eq:surrogate}),
+$c : \Kdet \to \mathbb{R}_{\geq 0}$ is per-tier inference cost, and
+$\lambda_{\mathrm{obj}} > 0$ has units of F1 per unit cost — the
+operator's marginal willingness to trade inference cost for robustness
+(distinct from the false-negative-to-false-positive cost ratio $\lambda$
+used to derive the escalation thresholds in
+Section~\ref{sec:architecture}).
+\end{Definition}
+
+\begin{Proposition}[Operational Simplification]
+\label{cor:simplified}
+Under the meta-adversary budget-concentration argument and
+Proposition~\ref{prop:collapse}, the inner maximization of
+Equation~\eqref{eq:hades} reduces to a pure protocol-and-strategy choice,
+yielding the operational surrogate
+\begin{equation}
+    \min_{\F,\,\rho,\,\mathcal{T}}\;
+    \Bigl[
+    \lambda_{\mathrm{obj}} \cdot \mathbb{E}\!\bigl[c(\rho(x))\bigr]
+    \;-\;
+    \Rob_{\mathrm{portfolio}}(\F)
+    \Bigr],
+    \label{eq:simplified}
+\end{equation}
+subject to the same constraints.
+This is termed a \emph{simplification} rather than a reformulation: the
+reduction uses the cross-protocol budget-concentration argument stated
+informally in the paragraph preceding Definition~\ref{def:hades}, which is
+not itself formalized as part of the minimax problem of
+Equation~\eqref{eq:hades}. (Definition~\ref{def:budget} fixes only the
+per-input $\ell_\infty$ feasibility set and is unrelated to this
+cross-protocol argument.)
+Equation~\eqref{eq:simplified} is the tractable objective targeted by
+\textsc{HADES}.
+The surrogate decomposes into minimizing expected inference cost and
+maximizing portfolio robustness.
+\end{Proposition}
+
+Since $\Rob_{\mathrm{portfolio}}$ is non-differentiable, 
+\textsc{HADES} optimizes the traffic-weighted surrogate
+\begin{equation}
+    \sum_{p=1}^{P} w_p\, \Rob(f_p),
+    \label{eq:surrogate}
+\end{equation}
+where $w_p$ reflects the operator-assigned adversarial importance of
+protocol $p$.
+The portfolio constraint prevents the collapse of the minimum while the
+surrogate drives up the average, together producing an approximately
+equalized robustness profile.
+The circular dependency between $\rho$ and $\F$ is resolved by sequential
+decomposition: $\F$ is hardened first, then $\rho$ is calibrated post-hoc.
+
+\subsection{The Three Pillars}
+\label{subsec:pillars}
+
+The structure of Equation~\eqref{eq:simplified} implies three distinct
+sub-problems.
+
+\textbf{Pillar~1 --- Stratified Representation.}
+A unified model trained on mixed traffic produces a decision boundary that
+is a statistical compromise across all $\X_p$, systematically inflating
+$\Delta_{a_i}(f)$.
+\textsc{HADES} uses parameter-efficient adaptation~\cite{hu2022lora} to
+specialize the boundary per protocol: a shared base model is independently
+warmed up on each protocol's data and then frozen, after which only
+per-protocol low-rank adapters are updated.
+
+\textbf{Pillar~2 --- Game-Theoretic Hardening.}
+Maximizing $\Rob(f_p)$ requires driving
+$\min_{a \in \A} R_{a,\varepsilon_{\max}}(f_p)$ upward through exposure to
+a diverse strategy pool.
+\textsc{HADES} implements this via a co-evolutionary Red-Blue loop: the
+Red Agent maintains a bandit distribution over strategies via
+Exp3~\cite{auer2002nonstochastic}, initialized with a domain-knowledge
+severity prior; the Blue Agent responds with Attack-Success-Rate (ASR)-adaptive
+adversarial training~\cite{zhang2019theoretically}.
+
+\textbf{Pillar~3 --- Cost-Optimal Escalation.}
+The routing policy $\rho$ must route each sample to the least-expensive
+competent tier.
+\textsc{HADES} implements a Bayes-optimal confidence-gated cascade derived
+from cost-sensitive classification theory~\cite{elkan2001foundations}.
+Given a false-negative-to-false-positive cost ratio $\lambda$, the
+Bayes-optimal classification threshold is
+\begin{equation}
+    \tau^*_{\mathrm{cls}} = \frac{\lambda}{\lambda+1}.
+    \label{eq:bayes_threshold}
+\end{equation}
+A flow is escalated from tier $k_i$ to $k_{i+1}$ if and only if
+\begin{equation}
+    f_p^{(k_i)}(x) \;\in\;
+    \left[\frac{1}{\lambda+1},\;\frac{\lambda}{\lambda+1}\right)
+    \;=\; [\tau_{\mathrm{esc}},\,\tau^*_{\mathrm{cls}}),
+    \label{eq:escalation_threshold}
+\end{equation}
+where $\tau_{\mathrm{esc}} = 1/(\lambda+1)$.
+Flows below $\tau_{\mathrm{esc}}$ exit as benign; flows at or above
+$\tau^*_{\mathrm{cls}}$ exit as attacks; only flows in
+$[\tau_{\mathrm{esc}},\tau^*_{\mathrm{cls}})$ are uncertain and deferred
+to the next tier.
+The value of $\lambda$ is an operator choice reflecting the deployment
+cost structure; its concrete instantiation is given in
+Section~\ref{sec:architecture}.
+
+% ══════════════════════════════════════════════════════════════════════════
+\section{The HADES System Architecture}
+\label{sec:architecture}
+% ══════════════════════════════════════════════════════════════════════════
+
+This section maps each pillar of the simplified objective
+(Equation~\eqref{eq:simplified}) to its concrete implementation.
+Figure~\ref{fig:architecture} provides an overview.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{fig/fig1_hades_architecture.pdf}
+\caption{\textsc{HADES} three-pillar architecture.
+Left (dashed red): co-evolution module with Exp3 bandit, Red and Blue
+Agents, and experience buffer.
+Center: three-tier confidence-gated cascade.
+Right (dashed amber): threat-intelligence module with MITRE ATT\&CK
+severity priors.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Pillar 1: LoRA-Stratified Transformer Detector}
+\label{subsec:arch_p1}
+
+Each per-protocol detector $f_p$ is a Transformer
+encoder~\cite{vaswani2017attention} with $L=4$ layers, $H=4$ attention
+heads, and an embedding dimension $d_{\mathrm{model}} = 64$, operating on
+the $d$-dimensional flow feature vector.
+Training proceeds in two phases.
+
+Phase~1 performs full-model cross-entropy warmup on protocol $p$'s
+stratified data for $\lfloor \alpha_w \cdot E_p \rfloor$ epochs (warmup
+fraction $\alpha_w = 0.30$), producing a per-protocol frozen base
+$\theta_{\mathrm{base}}^{(p)}$ initialized from random weights.
+Phase~2 freezes $\theta_{\mathrm{base}}^{(p)}$ and trains only the
+per-protocol LoRA adapters~\cite{hu2022lora} $\{A_p, B_p\}$ with rank $r$
+via a combined clean and adversarial cross-entropy loss.
+The LoRA update rule $W' = W + \tfrac{\alpha}{r}BA$ introduces a small
+number of trainable parameters per protocol relative to the frozen base.
+The concrete hyperparameter values ($r=8$, $\alpha/r=2$, $L=4$,
+$d_{\mathrm{model}}=64$) and the resulting parameter counts are given in
+Section~\ref{sec:experiments}.
+
+Note that, for the attention layers, this update is realized as a
+rank-$r$ residual added to the attention \emph{output} rather than a
+low-rank factorization of the frozen QKV projections; the distinction and
+its consequences are detailed in Section~\ref{subsec:arch_p2} (``LoRA
+adapter implementation note'').
+
+For protocol strata that aggregate heterogeneous application-layer traffic,
+a one-class autoencoder trained on benign flows provides an anomaly score
+$e(x)$ that can be fused with the classifier score:
+\begin{equation}
+    \tilde{f}_p(x) \;=\; \alpha \cdot f_p(x) \;+\;
+    (1-\alpha) \cdot \mathrm{clip}\!\left(\frac{e(x)}{\theta_{\mathrm{AE}}},
+    \, 0,\, 1\right),
+    \label{eq:ae_fusion}
+\end{equation}
+where $\theta_{\mathrm{AE}}$ is a calibrated reconstruction-error threshold
+(e.g., the 99.9th percentile on benign validation flows) and
+$\alpha \in [0,1]$ is a mixing coefficient tuned on validation data.
+The ablation of this fusion is reported in
+Section~\ref{subsec:component_ablation}. Algorithm~\ref{alg:tier1_training}
+summarizes both training phases.
+
+\begin{algorithm}[H]
+\caption{Two-Phase LoRA Training for Protocol $p$}
+\label{alg:tier1_training}
+\begin{algorithmic}[1]
+\Require Data $(X^p_{\mathrm{tr}}, y^p_{\mathrm{tr}})$, epochs $E_p$,
+         warmup fraction $\alpha_w$,
+         training budget $\varepsilon_{\mathrm{train}}$,
+         LoRA rank $r$
+\Statex \textbf{Note:} both phases optimize the cross-entropy of the
+        \emph{soft} network output $g_\theta(X)$ (pre-softmax logits);
+        the hard classifier $h_{f,\tau}$ of Equation~\eqref{eq:hard_classifier} is
+        used only at inference/evaluation time, so no threshold $\tau$
+        enters the training objective and no gradient is taken through an
+        indicator function.
+\State $E_1 \leftarrow \lfloor \alpha_w \cdot E_p \rfloor$;\;
+       $E_2 \leftarrow E_p - E_1$
+\State Initialize $\theta_{\mathrm{base}}^{(p)}$ (random weights)
+\For{$e = 1, \ldots, E_1$} \Comment{Phase 1: full-model warmup}
+    \State $\theta_{\mathrm{base}} \leftarrow \theta_{\mathrm{base}} -
+           \nabla_\theta \mathcal{L}_{\mathrm{CE}}(g_{\theta}(X), y)$
+           \Comment{$g_\theta$: soft logits; no thresholding}
+\EndFor
+\State Freeze $\theta_{\mathrm{base}}$;\;
+       initialize LoRA adapters $\{A_p, B_p\}$ (rank $r$)
+\For{$e = 1, \ldots, E_2$} \Comment{Phase 2: LoRA adversarial fine-tuning}
+    \State $X^{\mathrm{adv}} \leftarrow a(f_p, X, y, \varepsilon_{\mathrm{train}})$
+    \State $\mathcal{L} \leftarrow \mathcal{L}_{\mathrm{CE}}(f_p(X), y) +
+           \mathcal{L}_{\mathrm{CE}}(f_p(X^{\mathrm{adv}}), y)$
+    \State $\{A_p, B_p\} \leftarrow \{A_p, B_p\} -
+           \nabla_{\{A_p,B_p\}} \mathcal{L}$
+\EndFor
+\State \Return $f_p = \mathrm{TransformerWithLoRA}(\theta_{\mathrm{base}},
+       A_p, B_p)$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Pillar 2: Co-Evolutionary Red-Blue Loop}
+\label{subsec:arch_p2}
+
+The Red-Blue loop alternates a Red Agent (strategy selector) and a Blue
+Agent (defender) over $T$ co-evolutionary generations with $G$ gradient
+steps per generation.
+
+\textbf{Red Agent.}
+Maintains a weight vector $w_t \in \mathbb{R}^K$ over the $K$ strategies
+in $\mathcal{A}_{\mathrm{train}}$, updated by
+Exp3~\cite{auer2002nonstochastic} with a learning rate
+$\eta = c \cdot \sqrt{\ln K / (KT)}$.
+The regret-optimal value $c=1$ attains $O(\sqrt{KT \ln K})$ regret against
+any fixed comparator in~\cite[Thm.~3.1]{auer2002nonstochastic}. 
+In practice, $c > 1$ is used, following the finite-horizon convention
+of~\cite{bubeckCesaBianchi2012} to allow faster weight concentration within
+the short $T$-generation horizon.
+With a $\gamma$-exploration floor, the pseudo-regret bound acquires an
+additive $\gamma T$ term~\cite{bubeckCesaBianchi2012}, yielding $O(\gamma T + c\sqrt{KT\ln K})$.
+The Exp3 bound holds against adversarial (non-stationary) reward sequences
+but does not formally account for the two-player coupling with the Blue
+Agent.
+
+Weights are initialized with a domain-knowledge severity prior derived from
+attack-signature repositories: strategies associated with high-severity
+signatures receive elevated initial weights, directing early pressure toward
+the most dangerous attack vectors.
+The perturbation budget escalates incrementally from
+$\varepsilon_{\mathrm{start}}$ to $\varepsilon_{\max}$ whenever 
+the ASR drops below a threshold $\delta_{\mathrm{ASR}}$ for one
+consecutive generation.
+Concrete values of all hyperparameters ($T$, $G$, $K$, $\gamma$, $c$,
+$\varepsilon_{\mathrm{start}}$, $\varepsilon_{\max}$,
+$\delta_{\mathrm{ASR}}$) are given in Section~\ref{sec:experiments}.
+
+\textbf{Blue Agent.}
+Minimizes the ASR-adaptive TRADES (TRadeoff-inspired Adversarial DEfense 
+via Surrogate-loss minimization) objective~\cite{zhang2019theoretically}
+\begin{equation}
+    \mathcal{L}_{\mathrm{TRADES}}(\beta_t) \;=\;
+    \mathcal{L}_{\mathrm{CE}}(\mathbf{p}(x), y)
+    \;+\; \frac{1}{\beta_t} \cdot
+    \mathrm{KL}\!\bigl(\mathbf{p}(x) \,\|\, \mathbf{p}(x^{\mathrm{adv}})\bigr),
+    \label{eq:trades}
+\end{equation}
+where $\mathbf{p}(x) = \mathrm{softmax}(g_p(x))$ and $\beta_t$ are
+ASR-adaptive regularization coefficients:
+\begin{equation}
+    \beta_t \;=\; \beta_{\max}(1 - \mathrm{ASR}_t)
+              \;+\; \beta_{\min}\,\mathrm{ASR}_t,
+\end{equation}
+with $\beta_{\max} \geq \beta_{\min} > 0$ operator-specified constants.
+Note that $\beta_t$ here is the \emph{inverse} of the regularization
+coefficient in Zhang et al.~\cite{zhang2019theoretically}, where their
+$\beta$ multiplies the KL term directly; a smaller $\beta_t$ here
+corresponds to stronger regularization.
+When $\mathrm{ASR}_t = 0$, $1/\beta_t = 1/\beta_{\max}$ (light
+regularization); when $\mathrm{ASR}_t = 1$, $1/\beta_t = 1/\beta_{\min}$
+(maximum pressure).
+Only LoRA parameters $\{A_p, B_p\}$ are updated.
+In addition, an entropy-regularization term with coefficient
+$\lambda_{\mathrm{conf}}{=}0.05$ is applied to uncertain-zone flows.
+
+\textbf{Temporal LoRA Averaging (TLA).}
+Periodically replaces adapter weights with a moving average over recent
+snapshots, smoothing oscillations in the adversarial dynamics.
+
+\textbf{LoRA adapter implementation note.}
+For the attention layers, LoRA adapters are applied via a post-hoc forward
+hook that adds $\tfrac{1}{3}(\Delta Q + \Delta K + \Delta V)$ to the
+attention output, where each $\Delta$ is a rank-$r$ residual produced by
+an independent LoRA pair.
+This is \emph{inspired by} LoRA~\cite{hu2022lora} but is not equivalent to
+the original formulation: standard LoRA factorizes $W_Q, W_K, W_V$
+directly, so the rank-$r$ perturbation propagates through attention scaling
+and softmax, whereas the hook-based variant adds the averaged residual
+directly to the attention output, bypassing the softmax normalization.
+The resulting adapter is best understood as a rank-$r$ residual on the
+attention \emph{output}, not as a low-rank factorization of the frozen
+attention projections.
+A proper QKV-factored LoRA (requiring injection into
+\texttt{in\_proj\_weight}) is deferred to future work.
+
+Algorithm~\ref{alg:coevo} gives the complete loop.
+
+\begin{Remark}
+The immune-stop criterion in Algorithm~\ref{alg:coevo} (line~21) serves
+as a safeguard for shorter training budgets; it is disabled by setting
+$W_{\min} > T$, ensuring all $T$ generations execute unconditionally.
+The $\varepsilon$-escalation criterion (line~14) is independent of
+$W_{\min}$ and triggers whenever ASR drops below $\delta_{\mathrm{ASR}}$,
+so the budget reaches $\varepsilon_{\max} = 0.50$ regardless of the
+immune-stop setting.
+\end{Remark}
+
+\begin{algorithm}[H]
+\caption{Co-Evolutionary Red-Blue Loop for Protocol $p$}
+\label{alg:coevo}
+\begin{algorithmic}[1]
+\Require Detector $f_p$, pool $\mathcal{A}_{\mathrm{train}}$ ($K$ strategies),
+         $T$, $G$, $\varepsilon_{\mathrm{start}}$, $\varepsilon_{\max}$,
+         $\gamma$, $\delta_{\mathrm{ASR}}$, $W$, $W_{\min}$
+\State $w_1 \leftarrow \text{severity-prior}(p)$
+       \Comment{domain-knowledge init; uniform if no prior available}
+\State $\varepsilon \leftarrow \varepsilon_{\mathrm{start}}$;\;
+       $\eta \leftarrow c\cdot\sqrt{\ln K/(KT)}$
+\For{$t = 1, \ldots, T$}
+    \State $\pi_t \leftarrow (1-\gamma)\cdot w_t / \|w_t\|_1 + \gamma/K$;\;
+           $a_t \sim \pi_t$
+           \Comment{Red Agent with $\gamma$-exploration floor}
+    \For{$g = 1, \ldots, G$} \Comment{Blue Agent}
+        \State $X^{\mathrm{adv}} \leftarrow a_t(f_p, X, y, \varepsilon)$
+        \State Update $\{A_p,B_p\}$ via
+               $\nabla\mathcal{L}_{\mathrm{TRADES}}(\beta_t)$
+               \eqref{eq:trades}
+    \EndFor
+    \State $\mathrm{ASR}_t \leftarrow \text{evaluate}(a_t,
+           f_p^{(t\text{-pre})})$
+           \Comment{pre-update model; one-generation lag}
+    \State $\hat{r}_{t,i} \leftarrow
+           \mathrm{ASR}_t \cdot \Ione[i=a_t] / \pi_t(a_t)$
+    \State $w_{t+1,i} \leftarrow w_{t,i}\cdot\exp(\eta\hat{r}_{t,i})$
+           \quad $\forall i$
+    \If{$\mathrm{ASR}_t < \delta_{\mathrm{ASR}}$ for $1$ consecutive gen}
+        \State $\varepsilon \leftarrow
+               \min(\varepsilon + \Delta_\varepsilon,\,\varepsilon_{\max})$
+        \Comment{$\varepsilon$-escalation independent of $W_{\min}$}
+    \EndIf
+    \If{$t \geq t_{\mathrm{TLA}}$ \textbf{and}
+        $t \bmod \tau_{\mathrm{TLA}} = 0$}
+        \State $\{A_p,B_p\} \leftarrow
+               \text{TLA}(f_p^{(t-w_{\mathrm{TLA}}+1:t)})$
+    \EndIf
+    \If{$\max_a \mathrm{ASR}(a,f_p) < \delta_{\mathrm{ASR}}$
+        for $W$ gens \textbf{and} $t \geq W_{\min}$}
+        \State \textbf{break} \Comment{Immune stop}
+    \EndIf
+\EndFor
+\State \Return hardened $f_p$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Pillar 3: Cost-Optimal Confidence-Gated Cascade}
+\label{subsec:arch_p3}
+
+The cascade implements $\rho$ as a sequential confidence gate governed by
+the Bayes-optimal thresholds derived in
+Equations~\eqref{eq:bayes_threshold}--\eqref{eq:escalation_threshold}.
+Given a false-negative-to-false-positive cost ratio $\lambda$:
+\begin{itemize}
+\item $\tau^*_{\mathrm{cls}} = \lambda/(\lambda+1)$ is the Bayes-optimal
+      attack decision threshold~\cite{elkan2001foundations};
+\item $\tau_{\mathrm{esc}} = 1/(\lambda+1)$ is the Tier-1$\to$Tier-2
+      escalation lower bound;
+\item $\tau_{\mathrm{esc2}} = 2/(\lambda+1)$ narrows the uncertain zone
+      for the stronger Tier-2 classifier; only flows with
+      $s_2 \in [\tau_{\mathrm{esc2}}, \tau^*_{\mathrm{cls}})$ proceed to
+      Tier~3.
+\end{itemize}
+
+Table~\ref{tab:notation} collects all threshold, robustness, and cost
+symbols used across Sections~\ref{sec:foundations}--\ref{sec:experiments}
+in one place, since the global threshold ($\tau_{\mathrm{esc}}$,
+$\tau^*_{\mathrm{cls}}$, $\tau_{\mathrm{esc2}}$), the per-protocol
+calibrated threshold ($\hat\tau^*_p$), and the attack/cost parameters are
+otherwise introduced across several sections.
+
+\begin{table}[htbp]
+\centering
+\caption{Notation summary: thresholds, robustness measures, and cost
+parameters.}
+\label{tab:notation}
+\begin{tabular}{clc}
+\toprule
+Symbol & Meaning & Defined in \\
+\midrule
+$\tau^*_{\mathrm{cls}}$ & Global Bayes-optimal attack threshold, $\lambda/(\lambda{+}1)$ & Eq.~\eqref{eq:bayes_threshold} \\
+$\tau_{\mathrm{esc}}$ & Global Tier-1$\to$Tier-2 escalation floor, $1/(\lambda{+}1)$ & Eq.~\eqref{eq:escalation_threshold} \\
+$\tau_{\mathrm{esc2}}$ & Tier-2$\to$Tier-3 escalation floor, $2/(\lambda{+}1)$ & \S\ref{subsec:arch_p3} \\
+$\hat\tau^*_p$ & Per-protocol threshold, calibrated on validation split & \S\ref{sec:experiments} \\
+$\lambda$ & FN:FP cost ratio (deployed default $5$) & \S\ref{subsec:arch_p3} \\
+$\Phi_{\mathrm{fp}}$ & Uniform nine-strategy mean robustness for protocol $p$ (fixed pool, equal weights) & Eq.~\eqref{eq:phi_fp} \\
+$\Phi^{\mathrm{Exp3}}$ & Exp3-weighted robustness; training diagnostic only, not an evaluation metric & Eq.~\eqref{eq:phi_exp3} \\
+$\mathcal{R}(f_p){=}\min_a R_a(f_p)$ & True worst-case robustness & Def.~\ref{def:ssr} \\
+$\Delta_{a_i}(f_p)$ & Strategy-distribution gap & Prop.~\ref{prop:gap} \\
+$\varepsilon$ & $\ell_\infty$ perturbation budget & \S\ref{sec:experiments} \\
+$\gamma$ & Exp3 exploration floor & \S\ref{subsec:arch_p2} \\
+$c$ & Exp3 rate amplifier (deployed default $3$) & \S\ref{subsec:arch_p2} \\
+$\delta_{\mathrm{ASR}}$ & $\varepsilon$-escalation ASR trigger & \S\ref{subsec:arch_p2} \\
+$\beta_{\max},\beta_{\min}$ & TRADES regularization bounds & Eq.~\eqref{eq:trades} \\
+$\mathbb{E}[c(x)]$ & Expected per-flow inference cost & \S\ref{subsec:exp_p3} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The value $\lambda = 5$ used in this work reflects the operational judgment
+that a missed attack incurs five times the cost of a false alarm, a
+conservative but widely-used ratio in security-sensitive
+deployments~\cite{elkan2001foundations}.
+Sensitivity to $\lambda$ is reported in
+Section~\ref{sec:experiments}: F1 remains
+above $0.9991$ and escalation below $0.27\%$ over
+$\lambda \in [1, 20]$.
+
+Algorithm~\ref{alg:routing} gives the complete routing logic.
+
+\begin{algorithm}[H]
+\caption{HADES Confidence-Gated Inference}
+\label{alg:routing}
+\begin{algorithmic}[1]
+\Require Flow $x$, protocol $p$,\; $f_p^{(1)}$, $f_p^{(2)}$,\;
+         $\tau_{\mathrm{esc}}$,\; $\tau^*_{\mathrm{cls}}$,\;
+         $\tau_{\mathrm{esc2}}$,\; ensemble weights $w_1, w_2$
+\State $s_1 \leftarrow f_p^{(1)}(x)$
+\If{$s_1 \geq \tau^*_{\mathrm{cls}}$}
+    \State \Return (Attack,\;Tier~1) \Comment{confident attack}
+\ElsIf{$s_1 < \tau_{\mathrm{esc}}$}
+    \State \Return (Benign,\;Tier~1) \Comment{confident benign}
+\Else \Comment{$s_1 \in [\tau_{\mathrm{esc}},\,\tau^*_{\mathrm{cls}})$:
+      uncertain, escalate}
+    \State $s_2 \leftarrow f_p^{(2)}(x)$
+    \If{$s_2 \geq \tau^*_{\mathrm{cls}}$}
+        \State \Return (Attack,\;Tier~2)
+    \ElsIf{$s_2 < \tau_{\mathrm{esc2}}$}
+        \State \Return (Benign,\;Tier~2)
+    \Else \Comment{$s_2 \in [\tau_{\mathrm{esc2}},\,\tau^*_{\mathrm{cls}})$:
+          escalate}
+        \State $\hat{y} \leftarrow \Ione[w_1\,s_1 + w_2\,s_2 \geq 0.5]$
+        \State \Return $(\hat{y},\;\text{Tier~3})$
+    \EndIf
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+The three tiers are:
+
+\textbf{Tier~1 (Fast path):} the LoRA Transformer Detector processes all
+incoming flows.
+Flows with $f_p(x) < \tau_{\mathrm{esc}}$ exit as benign; flows with
+$f_p(x) \geq \tau^*_{\mathrm{cls}}$ exit as attacks; the remainder
+(uncertain zone $[\tau_{\mathrm{esc}},\tau^*_{\mathrm{cls}})$) escalate
+to Tier~2.
+
+\textbf{Tier~2 (Reasoning path):} a fine-tuned language
+model~\cite{securebert} with per-protocol LoRA adapters classifies the
+uncertain flows from a natural-language serialization of the top-$k$ flow
+features (selected by mutual information on the training split).
+The serialization template lists feature name-value pairs in a fixed order,
+truncated to the model's token budget.
+The serialization is fixed prior to fine-tuning and is frozen throughout
+training and evaluation.
+
+\textbf{Tier~3 (Final arbiter):} the weighted ensemble
+\begin{equation}
+    \hat{y} \;=\; \Ione\!\left[
+    w_1\,f_p(x) + w_2\,f_{\mathrm{LM}}(x) \geq 0.5
+    \right]
+    \label{eq:ensemble}
+\end{equation}
+combines both tiers for flows uncertain at both preceding stages, where
+$w_1 + w_2 = 1$ and $w_2$ is calibrated on the validation split.
+In practice, Tier~3 receives only a negligible fraction of flows; the
+cascade effectively operates as a two-tier system under the evaluated
+conditions.
+
+The total expected inference cost is
+$\mathbb{E}[c(\rho(x))] = p_1 c_1 + p_2 c_2 + p_3 c_3$,
+where $p_k$ is the fraction of flows routed to tier $k$ and $c_k$ is the
+per-tier cost.
+Measured latencies and routing distributions under both clean and
+adversarial inputs are reported in Section~\ref{sec:experiments}.
+
+\begin{Remark}
+The T2 escalation threshold $\tau_{\mathrm{esc2}}$ is calibrated on the
+validation split when sufficient escalated flows are available; otherwise,
+the analytically derived value $2/(\lambda+1)$ serves as a principled
+fallback, as the absence of validation data in the uncertain zone means the
+calibration sweep has no signal to optimize over.
+Tier-2 ensemble weights $w_1, w_2$ are likewise calibrated on the
+validation split; routing distributions and per-tier adversarial F1 are
+reported in Section~\ref{subsec:exp_p3}.
+\end{Remark}
+
+% ══════════════════════════════════════════════════════════════════════════
+\section{Experiments}
+\label{sec:experiments}
+% ══════════════════════════════════════════════════════════════════════════
+
+\noindent\textbf{Dataset.}
+All experiments use CIC-IDS-2018~\cite{sharafaldin2018cicids2018}.
+Table~\ref{tab:dataset} summarizes the per-protocol statistics.
+Of the 63.2M total flows, 58.5M unlabeled background flows are excluded
+and benign flows are capped at 150K per stratum, yielding 4,741,659
+labeled flows across $P=6$ protocol strata.
+The two catch-all strata (\texttt{TCP\_OTHER}, \texttt{UDP\_OTHER}) group
+attack families whose application-layer protocols are not fixed; their
+internal heterogeneity motivates the auxiliary autoencoder in
+\texttt{TCP\_OTHER}.
+Features are preprocessed with log1p transformation, Quantile Transformer
+normalization is set to $\mathcal{N}(0,1)$, and SMOTE balancing is
+applied~\cite{chawla2002smote}.
+Splits are protocol-stratified 70/15/15, yielding 3,319,159 training,
+711,249 validation, and 711,251 test flows.
+Two limitations apply throughout: CICFlowMeter label noise may inflate
+reported F1~\cite{irislab2024}, and the controlled lab environment produces
+clean F1 values ($\geq 0.994$) not representative of production; all
+robustness claims are within-distribution.
+
+\noindent\textbf{Why CIC-IDS-2018, given that more recent datasets exist.}
+CIC-IDS-2018 is deliberately retained as the primary benchmark for four
+reasons specific to what this paper measures, and its age is treated as a
+scoping decision rather than an oversight.
+(i)~\emph{Per-stratum volume.} Pillar~1 requires each protocol subspace to
+carry enough labelled flows to train and adversarially harden a dedicated
+detector, and Pillar~2 multiplies that requirement by $T{\times}G$
+co-evolutionary gradient steps. CIC-IDS-2018 supplies 4{,}741{,}659
+labelled flows spread over six protocol strata, with no stratum below
+$244$K flows (Table~\ref{tab:dataset}); most newer public corpora are
+either substantially smaller after protocol partitioning or concentrate
+their volume in one or two application-layer protocols, which would
+collapse the stratification that Pillar~1 exists to test.
+(ii)~\emph{Comparability with the adversarial-robustness baselines.}
+The systems this work is positioned against --- GADoT~\cite{abdelaty2021gadot},
+EAT~\cite{affan2024eat}, the ensemble defense of~\cite{ensemble2025}, and
+the hierarchical detectors~\cite{c2tids2024,metaids2024} --- report on
+CIC-IDS-2017/2018. Moving to a newer corpus would remove the only common
+ground on which even the indicative comparison of
+Table~\ref{tab:sota} can be drawn.
+(iii)~\emph{A matched-extractor shift study.} Section~\ref{subsec:exp_crossdataset}
+decomposes cross-dataset degradation into traffic-distribution shift and
+normalizer mismatch. That decomposition is only interpretable when both
+corpora are produced by the same feature extractor; CIC-IDS-2017 and
+CIC-IDS-2018 are both CICFlowMeter-derived, which makes the
+$\Delta_{\mathrm{dist}}/\Delta_{\mathrm{norm}}$ split meaningful rather
+than an artifact of differing feature definitions.
+(iv)~\emph{Auditability.} The dataset's known pathologies are documented
+in the literature~\cite{irislab2024}, which allowed the integrity audit of
+Section~\ref{subsec:exp_integrity} (duplication, temporal drift,
+mutual-information leakage, SMOTE) to be performed and reported rather
+than assumed away; that audit is itself a contribution of the revised
+manuscript, and it is precisely what shows how much of the near-ceiling F1
+is a dataset property.
+The cost of this choice is stated explicitly: results on CIC-IDS-2018 do
+not transfer to modern encrypted, IoT, or 5G/6G traffic --- indeed
+Section~\ref{subsec:exp_crossdataset} shows they do not even transfer to
+CIC-IDS-2017 --- and validation on contemporary corpora
+(CIC-IoT-2023, UNSW-NB15, and successor CIC releases) is stated as a
+required next step in Section~\ref{sec:conclusion}, item~2 and item~10,
+not as an already-solved extension.
+
+\begin{table}[htbp]
+\centering
+\caption{CIC-IDS-2018 statistics after protocol partitioning and 70/15/15
+stratified split. Attack ratios are before SMOTE.}
+\label{tab:dataset}
+\begin{tabular}{llrrrc}
+\toprule
+Protocol & Attack Families & Attack & Benign & Total & Atk.\ ratio \\
+\midrule
+HTTP
+  & \shortstack[l]{DoS Hulk/GoldenEye/Slowloris,\\
+    Web Brute-Force/XSS/SQL, Infiltration}
+  & 1,931,006 & 150,000 & 2,081,006 & 92.8\% \\[4pt]
+DNS       & DDoS-HOIC
+  & 1,082,293 & 150,000 & 1,232,293 & 87.8\% \\
+SSH       & SSH-BruteForce
+  &    94,197 & 150,000 &   244,197 & 38.6\% \\
+FTP       & FTP-BruteForce
+  &   298,874 & 150,000 &   448,874 & 66.6\% \\
+TCP\_OTHER & Botnet Ares C\&C
+  &   143,183 & 150,000 &   293,183 & 48.8\% \\
+UDP\_OTHER & DDoS-LOIC-HTTP, DDoS-LOIC-UDP
+  &   292,106 & 150,000 &   442,106 & 66.1\% \\
+\midrule
+Total & & 3,841,659 & 900,000 & 4,741,659 & 81.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Threat model.}
+Nine attack algorithms constitute the evaluation pool
+$\mathcal{A}_{\mathrm{eval}}$, divided into three categories:
+(a) \emph{Gradient-based (white-box):} FGSM~\cite{goodfellow2015fgsm},
+PGD-$k$~\cite{madry2018pgd} ($k\in\{7,10,20,40\}$),
+MI-FGSM~\cite{dong2018mifgsm}, and APGD-CE~\cite{croce2020apgd},
+(b) \emph{Optimization-based (white-box):} C\&W-$\ell_2$, projected onto
+the $\ell_\infty$ ball post-generation to maintain compatibility with
+Definition~\ref{def:budget}, and (c)
+\emph{Query-based (black-box):} Square
+Attack~\cite{andriushchenko2020square} at 1,000 queries.
+Evaluations are reported at $\varepsilon=0.1$ (full $6\times9$ robustness
+matrix) and $\varepsilon=0.3$ (per-protocol adversarial F1).
+
+All attacks are generated in continuous $\mathbb{R}^{d}$ under an
+$\ell_\infty$ budget without enforcing per-feature flow constraints
+(non-negativity, integer packet counts, duration--rate consistency,
+protocol-valid ranges). The reported adversarial F1 therefore quantifies
+\emph{mathematical} robustness within the $\ell_\infty$ ball, not
+robustness to realizable adversarial traffic; a feasibility-projected
+evaluation is reported in Section~\ref{subsec:exp_gap}.
+
+The training pool $\mathcal{A}_{\mathrm{train}}$ contains nine white-box
+FGSM/PGD variants only ($1\times$ and $2\times$ nominal $\varepsilon$).
+MI-FGSM, C\&W-$\ell_2$, APGD-CE, and Square Attack are absent from
+training and constitute the \emph{unseen-attack generalization test}.
+
+\noindent\textbf{Hardware.}
+All experiments ran on a single machine with an Intel Core i9-10900X CPU
+(3.7~GHz, 10 cores), 64~GB DDR4 RAM, and an NVIDIA TITAN Xp GPU
+(12~GB VRAM).
+Latency measurements are wall-clock batch-level timings averaged over 100
+runs after 20 warm-up passes.
+
+\noindent\textbf{Hyperparameter selection.}
+The warm-up fraction $\alpha_w{=}0.30$ and the $T{=}50$/$G{=}15$ budget
+were fixed by the 14-hour single-GPU (TITAN Xp) training envelope; the
+severity prior used to initialize Exp3 derives from attack-signature
+repositories; $c{=}3$ follows the finite-horizon Exp3 convention
+of~\cite{bubeckCesaBianchi2012}; the TRADES coefficients
+($\beta_{\max}{=}6$, $\beta_{\min}{=}1$) bracket the light-to-strong
+regularization range; and the escalation thresholds follow analytically
+from $\lambda$ (Section~\ref{sec:architecture}). Sensitivity to the LoRA
+rank (Table~\ref{tab:rank_sweep}) and to $\lambda$
+(Table~\ref{tab:lambda_sweep}) is reported below.
+
+\noindent\textbf{Implementation details.}
+\begin{itemize}
+\item \textbf{Pillar~1 — LoRA-Stratified Transformer Detector.}
+Each detector has $L{=}4$ layers, $H{=}4$ attention heads, an embedding
+dimension of $d_{\mathrm{model}}{=}64$, operating on $d{=}83$ features.
+LoRA rank $r{=}8$ with scaling $\alpha/r{=}2$ yields 12,968 trainable
+parameters per protocol (8.8\% of the $148{,}034$ frozen base).
+Warmup fraction $\alpha_w{=}0.30$.
+
+\item \textbf{Pillar~2 — Co-Evolutionary Red-Blue Loop.}
+$T{=}50$ generations, $G{=}15$ gradient steps per generation.
+The perturbation budget starts at $\varepsilon_{\mathrm{start}}{=}0.20$
+and escalates by 0.10 whenever the ASR drops below
+$\delta_{\mathrm{ASR}}{=}0.05$, reaching $\varepsilon_{\max}{=}0.50$.
+The Exp3 bandit uses an exploration floor of $\gamma{=}0.03$ and rate
+amplification of $c{=}3$.
+The TRADES loss uses $\beta_{\max}{=}6$, $\beta_{\min}{=}1$.
+Temporal LoRA Averaging is applied every 5 generations from generation 10,
+averaging the last 5 adapter snapshots.
+The immune-stop criterion is disabled; all $T{=}50$ generations execute
+unconditionally.
+
+\item \textbf{Pillar~3 — Confidence-Gated Cascade.}
+Cost ratio $\lambda{=}5$ yields Bayes-optimal thresholds
+$\tau_{\mathrm{esc}}{=}0.1667$ and $\tau^*_{\mathrm{cls}}{=}0.8333$
+(Section~\ref{sec:architecture}).
+The Tier-2 lower gate $\tau_{\mathrm{esc2}}{=}0.3333$ is a design choice
+(not Bayes-optimal).
+All thresholds are calibrated on the validation split and frozen before
+any contact with the test split.
+Low per-protocol values (e.g., \texttt{SSH}: $\hat{\tau}^*_p{=}0.050$)
+arise from the recall-floor constraint
+$\mathrm{Recall}(\hat{\tau})\geq0.90$ under high attack ratios.
+Tier-2 uses the top-20 features by mutual information (training split),
+serialized to 512 sub-word tokens; ensemble weights are $w_1{=}0.30$,
+$w_2{=}0.70$.
+The Tier-2 SecureBERT adapter uses LoRA rank 16.
+
+\item \textbf{Evaluation and statistical testing.}
+Robustness matrix evaluations use 2,000 randomly sampled test flows per
+protocol per attack.
+Bootstrap confidence intervals (95\%, $N_{\mathrm{boot}}{=}1{,}000$
+resamples) use the full per-protocol test splits
+($N\in[36{,}630,\,312{,}151]$); maximum CI width is 0.0007.
+Paired bootstrap tests (two-sided, $\alpha{=}0.05$, Bonferroni-corrected
+across 6 protocols) are used for all baseline comparisons.
+\end{itemize}
+
+\noindent\textbf{Training cost.}
+Co-evolutionary hardening requires
+$T\!\times\!G\!\times\!P = 50\!\times\!15\!\times\!6 = 4{,}500$
+Blue-Agent gradient steps per strategy slot, totaling approximately
+14~hours on the TITAN~Xp across all six protocols.
+This one-time cost is amortized over the detector's deployment lifetime;
+inference cost remains $\mathbb{E}[c(x)]{=}5.4$~ms on clean traffic.
+
+\begin{table}[t]
+\centering
+\caption[LoRA rank sensitivity]{LoRA rank sensitivity. All six
+detectors retrained end-to-end per rank; robustness $\Phi$ is the
+nine-strategy mean at $\varepsilon{=}0.1$.}
+\label{tab:rank_sweep}
+\begin{tabular}{lccc}
+\toprule
+Rank $r$ & Trainable LoRA params & Fraction of base & $\Phi$ ($\varepsilon{=}0.1$) \\
+\midrule
+4  & 6{,}484  & 4.4\%  & 0.9999 \\
+8 (deployed) & 12{,}968 & 8.8\%  & 0.9998 \\
+16 & 25{,}936 & 17.5\% & 1.0000 \\
+32 & 51{,}872 & 35.0\% & 0.9999 \\
+\bottomrule
+\end{tabular}
+\end{table}
+As shown in Table \ref{tab:rank_sweep}, robustness is flat 
+in rank (range $\le 0.0002$ across an $8\times$
+capacity change): the adaptation task is not capacity-limited at this
+scale, and $r{=}8$ is retained as a conservative default.
+
+\begin{table}[t]
+\centering
+\caption[Cost-ratio sensitivity]{Cost-ratio sensitivity. Bayes-optimal
+thresholds are closed-form in $\lambda$; deployed Tier-1 scores are
+re-routed per row. Means over the six protocols.}
+\label{tab:lambda_sweep}
+\begin{tabular}{cccccccc}
+\toprule
+$\lambda$ & $\tau_{\mathrm{esc}}$ & $\tau^{\ast}_{\mathrm{cls}}$ & F1 & FPR & FNR & Esc.\ \% & $\mathbb{E}[c]$ (ms) \\
+\midrule
+1  & 0.5000 & 0.5000 & 1.0000 & 0.0002 & 0.0000 & 0.000 & 1.42 \\
+3  & 0.2500 & 0.7500 & 0.9999 & 0.0000 & 0.0002 & 0.022 & 4.04 \\
+5  & 0.1667 & 0.8333 & 0.9998 & 0.0000 & 0.0004 & 0.042 & 6.42 \\
+10 & 0.0909 & 0.9091 & 0.9994 & 0.0000 & 0.0012 & 0.128 & 16.77 \\
+20 & 0.0476 & 0.9524 & 0.9991 & 0.0000 & 0.0018 & 0.265 & 33.20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+The routing policy, as depicted in Table~\ref{tab:lambda_sweep}, degrades
+gracefully under cost-ratio misspecification, and F1 stays above $0.9991$
+over a $20\times$ range. The measured directions are as follows: FPR falls
+(from $0.0002$ at $\lambda{=}1$ to $0.0000$ for $\lambda \geq 3$), while
+FNR, the escalation rate, and $\mathbb{E}[c]$ all rise monotonically in
+$\lambda$ (FNR $0.0000 \rightarrow 0.0018$; $\mathbb{E}[c]$
+$1.42 \rightarrow 33.20$~ms). This is the expected consequence of the
+convention of Equation~\eqref{eq:bayes_threshold}: increasing $\lambda$ raises the
+attack-decision threshold $\tau^{\ast}_{\mathrm{cls}} = \lambda/(\lambda+1)$
+and simultaneously lowers $\tau_{\mathrm{esc}} = 1/(\lambda+1)$, so the
+uncertain zone widens, more flows are deferred to Tier~2/Tier~3 for deeper
+inspection, and the residual flows that still exit at Tier~1 do so under a
+stricter attack criterion --- which converts a small number of false alarms
+into an equally small number of Tier-1 misses. Both effects are bounded in
+absolute terms ($\mathrm{FNR} \leq 0.0018$, $\mathrm{FPR} \leq 0.0002$)
+over the whole sweep. As deployment guidance, low $\lambda$ ($1$--$3$)
+minimizes latency and escalation load and is appropriate for enterprise
+monitoring where analyst capacity is the binding constraint;
+$\lambda{=}5$ is the balanced default deployed here; high $\lambda$
+($10$--$20$) maximizes the fraction of ambiguous traffic sent to deep
+inspection --- appropriate for critical-infrastructure and IoT settings
+where an unexamined suspicious flow is costlier than compute --- at
+$33.20$~ms mean cost per flow, and should be paired with the recall-floor
+calibration of the per-protocol thresholds $\hat\tau^{\ast}_p$
+(Section~\ref{sec:experiments}) if minimizing Tier-1 misses is the primary
+objective.
+
+\subsection{Pillar 1: Do Protocol-Stratified Boundaries Reduce the
+Robustness Gap?}
+\label{subsec:exp_p1}
+
+\textbf{Setup.}
+This experiment compares a unified Transformer Detector
+ (single shared weights, no LoRA)
+against \textsc{HADES} Pillar~1 (LoRA-stratified).
+The stratification advantage is
+$\Delta\Phi = \Phi_{\mathrm{strat}} - \Phi_{\mathrm{unif}}$.
+
+\textbf{Results.}
+All six per-protocol clean F1 values exceed 0.99
+(Table~\ref{tab:bootstrap_ci}, Figure~\ref{fig:bootstrap_ci}).
+
+\begin{table}[htbp]
+\centering
+\caption{Per-protocol clean and adversarial F1 with 95\% bootstrap CIs
+(APGD-CE, $\varepsilon{=}0.1$, post-co-evolutionary hardening,
+$N{=}1{,}000$ resamples). Maximum CI width: 0.0007.}
+\label{tab:bootstrap_ci}
+\begin{tabular}{lcccc}
+\toprule
+Protocol & Clean F1 & 95\% CI & Adv F1 & 95\% CI \\
+\midrule
+HTTP       & 0.9999 & [0.9999, 0.9999] & 0.9998 & [0.9997, 0.9998] \\
+DNS        & 1.0000 & [1.0000, 1.0000] & 1.0000 & [1.0000, 1.0000] \\
+SSH        & 1.0000 & [1.0000, 1.0000] & 1.0000 & [1.0000, 1.0000] \\
+FTP        & 1.0000 & [1.0000, 1.0000] & 1.0000 & [1.0000, 1.0000] \\
+TCP\_OTHER & 1.0000 & [0.9999, 1.0000] & 0.9987 & [0.9984, 0.9990] \\
+UDP\_OTHER & 1.0000 & [1.0000, 1.0000] & 1.0000 & [1.0000, 1.0000] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{fig/fig7_bootstrap_ci.pdf}
+\caption{95\% bootstrap CIs ($N{=}1{,}000$) for per-protocol clean and
+adversarial F1 (APGD-CE, $\varepsilon{=}0.1$).
+Maximum CI width: 0.0007 (adversarial F1, \texttt{TCP\_OTHER}).}
+\label{fig:bootstrap_ci}
+\end{figure}
+
+Table~\ref{tab:pillar1} shows a mean confounded advantage
+$\Delta\Phi{=}+0.043$ — this conflates evaluation budget, attack pool, and
+training regime differences and should be read as an upper bound on the
+pure stratification effect.
+
+\begin{table}[htbp]
+\centering
+\caption{Pillar~1: stratified vs.\ unified robustness (CIC-IDS-2018).
+$\Phi_{\mathrm{strat}}$: uniform mean F1 over the nine-strategy pool,
+$\varepsilon{=}0.1$ (co-evolved).
+$\Phi_{\mathrm{unif}}$: FGSM F1 of unified baseline at $\varepsilon{=}0.3$.
+$\Delta\Phi$ is an upper bound on the pure stratification effect due to
+three simultaneous confounds.}
+\label{tab:pillar1}
+\begin{tabular}{lcccccc}
+\toprule
+Protocol &
+$F_1$ Strat & $F_1$ Unif & $\Delta F_1$ &
+$\Phi_{\mathrm{strat}}$ & $\Phi_{\mathrm{unif}}$ & $\Delta\Phi$ \\
+\midrule
+HTTP       & 0.9999 & 0.9998 & $+0.0001$ & 0.9994 & 0.9946 & $+0.0048$ \\
+DNS        & 1.0000 & 1.0000 & $+0.0000$ & 1.0000 & 0.9975 & $+0.0025$ \\
+SSH        & 1.0000 & 0.9998 & $+0.0002$ & 1.0000 & 0.9700 & $+0.0300$ \\
+FTP        & 1.0000 & 1.0000 & $+0.0000$ & 1.0000 & 0.9982 & $+0.0018$ \\
+TCP\_OTHER & 1.0000 & 0.9993 & $+0.0007$ & 0.9994 & 0.7908 & $+0.2086$ \\
+UDP\_OTHER & 1.0000 & 0.9999 & $+0.0001$ & 1.0000 & 0.9912 & $+0.0088$ \\
+\midrule
+Mean       & ---    & ---    & ---        & 0.9998 & 0.9571 & $+0.0428$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The controlled ablation (Table~\ref{tab:pillar1controlled} and
+Figure~\ref{fig:pillar1_advantage}), which matches all three confounds,
+provides a clean mean $\Delta\varphi{=}+0.0003$; no protocol reaches
+significance at $\alpha{=}0.05$, and under matched conditions the
+per-protocol effects are uniformly small and of both signs
+(largest positive \texttt{SSH} $+0.0011$; \texttt{TCP\_OTHER}
+$-0.0008$). The large gains on the structurally heterogeneous strata
+(\texttt{TCP\_OTHER} $+0.21$, \texttt{SSH} $+0.03$) belong to the
+\emph{confounded} comparison of Table~\ref{tab:pillar1}, not to this
+matched-condition ablation, and are therefore an upper bound that
+conflates stratification with the evaluation budget, attack pool, and
+training regime. The honest reading is that stratification is where the
+unified model is forced into a distributional compromise --- but that,
+once the three confounds are removed, the measured effect at
+$\varepsilon{=}0.1$ is within noise.
+
+\begin{table}[htbp]
+\centering
+\caption{Pillar~1 controlled ablation: stratified vs.\ unified at matched
+conditions ($\varepsilon{=}0.1$, uniform nine-strategy mean, static
+FGSM training for both). $\Delta\varphi$ isolates the pure
+LoRA-stratification effect.}
+\label{tab:pillar1controlled}
+\begin{tabular}{lcccc}
+\toprule
+Protocol & $\varphi_\text{strat}$ & $\varphi_\text{unif}$ &
+$\Delta\varphi$ & $p{<}0.05$ \\
+\midrule
+HTTP       & 1.0000 & 0.9992 & $+0.0008$ & No \\
+DNS        & 1.0000 & 0.9997 & $+0.0003$ & No \\
+SSH        & 1.0000 & 0.9989 & $+0.0011$ & No \\
+FTP        & 1.0000 & 1.0000 & $+0.0000$ & No \\
+TCP\_OTHER & 0.9992 & 1.0000 & $-0.0008$ & No \\
+UDP\_OTHER & 1.0000 & 0.9997 & $+0.0003$ & No \\
+\midrule
+Mean     & 1.0000 & 0.9996 & $+0.0003$ & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{fig/fig8_pillar1_stratification_advantage.pdf}
+\caption{Stratification advantage $\Delta\Phi$ per protocol (confounded
+comparison, Table~\ref{tab:pillar1}).
+Strongest gains on \texttt{TCP\_OTHER} ($+0.21$) and \texttt{SSH}
+($+0.03$); near-parity on \texttt{DNS}, \texttt{FTP}, and
+\texttt{UDP\_OTHER}.
+The matched-condition effect is in Table~\ref{tab:pillar1controlled}.}
+\label{fig:pillar1_advantage}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption[Class-imbalance-robust metrics]{Class-imbalance-robust
+metrics at the calibrated per-protocol operating points (clean test
+data).}
+\label{tab:extra_metrics}
+\begin{tabular}{lcccccc}
+\toprule
+Protocol & $\tau$ & F1 & MCC & Bal.\ acc. & FPR & ECE \\
+\midrule
+HTTP       & 0.3750 & 0.9999 & 0.9986 & 0.9994 & 0.0011 & 0.0091 \\
+DNS        & 0.8333 & 1.0000 & 0.9999 & 1.0000 & 0.0000 & 0.0007 \\
+SSH        & 0.0500 & 1.0000 & 1.0000 & 1.0000 & 0.0000 & 0.0018 \\
+FTP        & 0.8333 & 1.0000 & 1.0000 & 1.0000 & 0.0000 & 0.0022 \\
+TCP\_OTHER & 0.1850 & 0.9999 & 0.9999 & 0.9999 & 0.0001 & 0.0106 \\
+UDP\_OTHER & 0.8333 & 1.0000 & 1.0000 & 1.0000 & 0.0000 & 0.0092 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In Table~\ref{tab:extra_metrics}, MCC ($\ge 0.9986$) and balanced 
+accuracy ($\ge 0.9994$) confirm that the F1 values are not
+artifacts of class imbalance; the expected calibration error remains
+$\le 0.0106$, which is a prerequisite for confidence-gated escalation.
+
+Figure~\ref{fig:tier1_performance}(a) compares clean vs.\ adversarial F1
+(post co-evolution, with $\varepsilon{=}0.3$) and shows near-perfect clean
+F1 across protocols, while adversarial F1 remains high for most protocols
+but exhibits noticeable drops for some protocols (e.g., \texttt{HTTP} and
+\texttt{TCP\_OTHER}), highlighting where attacks still stress the detector.
+Figure~\ref{fig:tier1_performance}(b) contrasts the nine-strategy mean robustness
+(over 9 strategies) with the explicit worst-case (minimum over strategies)
+at $\varepsilon{=}0.1$, and the curves are essentially indistinguishable
+and extremely close to 1.0 across all listed protocols, indicating that the
+strategy mixture is effectively tracking the worst-case robustness in
+this setting.
+Finally, Figure~\ref{fig:tier1_performance}(c) reports per-protocol
+AUROC $= 1.0$ for every protocol.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{fig/fig2_tier1_performance.png}
+\caption{Tier-1 per-protocol performance.
+(a)~Clean vs.\ adversarial F1 at $\varepsilon{=}0.3$.
+(b)~Robustness ratio. (c)~AUROC.}
+\label{fig:tier1_performance}
+\end{figure}
+
+\subsection{Pillar 2: Does Co-Evolution Achieve Strategy-Distribution
+Robustness?}
+\label{subsec:exp_p2}
+
+\textbf{Setup.}
+Three training regimes are compared on the same LoRA architecture and
+frozen base: (a)~static FGSM training
+($\varepsilon_{\mathrm{train}}{=}0.05$); (b)~EAT~\cite{affan2024eat}
+with a fixed PGD curriculum at $\varepsilon{=}0.30$; and
+(c)~\textsc{HADES} Pillar~2 (Exp3 Red-Blue loop, $T{=}50$, $G{=}15$).
+The primary metric is per-protocol uniform nine-strategy mean robustness
+$\Phi_{\mathrm{fp}}$; the true worst-case
+$\mathcal{R}(f_p){=}\min_a R_a(f_p)$ is reported separately.
+
+\textbf{Results at $\varepsilon{=}0.1$.}
+Table~\ref{tab:pillar2} and Figure~\ref{fig:pillar2_bar} show that
+co-evolution achieves a mean $\bar\varphi{=}0.9998$ and portfolio robustness
+$\mathcal{R}_{\mathrm{portfolio}}{=}99.92\%$.
+The $+0.3461$ advantage over static FGSM is primarily attributable to the
+wider training budget ($\varepsilon_{\max}{=}0.50$ vs.\
+$\varepsilon_{\mathrm{train}}{=}0.05$): static training leaves large
+strategy-distribution gaps (e.g., \texttt{DNS}: $\Phi{=}0.592$,
+\texttt{TCP\_OTHER}: $\Phi{=}0.405$) that co-evolution closes across all
+nine strategies.
+Co-evolution and EAT are near-parity at this budget
+($\Delta{=}{-}0.0001$), as expected when both are evaluated well below
+their training budgets.
+
+The reported mixture robustness is not optimistic relative to the
+worst-case guarantee (Table~\ref{tab:sdr_gap}): on the deployed
+detectors at $\varepsilon{=}0.1$,
+the gap $\Phi_{\mathrm{fp}} - \min_a R_a(f_p)$ is at most $0.0002$ across
+all six strata ($0.00015$ on HTTP, $0.00011$ on TCP\_OTHER; $0.0000$
+elsewhere).
+
+
+Furthermore, the hardened per-protocol worst-case profile
+$\{\mathcal{R}(f_p)\}$ at $\varepsilon{=}0.1$ spans $[0.9992, 1.0000]$
+(the $\min_a R_a(f_p)$ column of Table~\ref{tab:sdr_gap}); since any
+traffic-weighted average $\sum_p w_p\,\mathcal{R}(f_p)$ lies within this
+range, the gap between the surrogate of Eq.~\eqref{eq:simplified} and the
+portfolio minimum is bounded by $0.0008$, confirming approximate
+equalization. (The corresponding pool-average profile
+$\{\Phi_{\mathrm{fp}}(f_p)\}$ spans the slightly narrower
+$[0.9993, 1.0000]$; the bound above is stated on
+$\mathcal{R}$, which is the quantity entering
+Equations~\eqref{eq:portfolio} and~\eqref{eq:surrogate}.)
+
+\begin{table}[htbp]
+\centering
+\caption{Pillar~2: co-evolutionary vs.\ static vs.\ EAT ($\varepsilon{=}0.1$,
+uniform mean F1 over the nine-strategy pool).}
+\label{tab:pillar2}
+\begin{tabular}{lccccc}
+\toprule
+Protocol &
+$\Phi$ co-evo & $\Phi$ static & $\Phi$ EAT &
+$\Delta$(co-st) & $\Delta$(co-EAT) \\
+\midrule
+DNS        & 1.0000 & 0.5923 & 1.0000 & $+0.4077$ & $+0.0000$ \\
+FTP        & 1.0000 & 0.8597 & 1.0000 & $+0.1403$ & $+0.0000$ \\
+HTTP       & 0.9994 & 0.5208 & 0.9997 & $+0.4786$ & $-0.0003$ \\
+SSH        & 1.0000 & 0.8151 & 1.0000 & $+0.1849$ & $+0.0000$ \\
+TCP\_OTHER & 0.9994 & 0.4046 & 1.0000 & $+0.5948$ & $-0.0006$ \\
+UDP\_OTHER & 1.0000 & 0.7299 & 1.0000 & $+0.2701$ & $+0.0000$ \\
+\midrule
+Mean       & 0.9998 & 0.6537 & 1.0000 & $+0.3461$ & $-0.0002$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Mixture robustness vs.\ explicit worst case on the deployed
+detectors ($\varepsilon{=}0.1$, nine-strategy pool). The gap
+$\Phi_{\mathrm{fp}} - \min_a R_a(f_p)$ is at most $0.0002$ on every
+stratum.}
+\label{tab:sdr_gap}
+\begin{tabular}{lccc}
+\toprule
+Protocol & $\Phi_{\mathrm{fp}}$ & $\min_a R_a(f_p)$ & Gap \\
+\midrule
+HTTP       & 0.9993 & 0.9992 & 0.00015 \\
+DNS        & 1.0000 & 1.0000 & 0.00000 \\
+SSH        & 1.0000 & 1.0000 & 0.00000 \\
+FTP        & 1.0000 & 1.0000 & 0.00000 \\
+TCP\_OTHER & 0.9996 & 0.9995 & 0.00011 \\
+UDP\_OTHER & 1.0000 & 1.0000 & 0.00000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{fig/fig10_pillar2_coevo_vs_static_vs_eat.pdf}
+\caption{Pillar~2: per-protocol nine-strategy mean robustness $\Phi_{fp}$
+at $\varepsilon{=}0.1$ for co-evolutionary (\textsc{HADES}), static FGSM
+($\varepsilon_{\mathrm{train}}{=}0.05$), and EAT baselines.
+Co-evolution closes gaps exceeding $+0.59$ on \texttt{TCP\_OTHER} and
+$+0.41$ on \texttt{DNS} that static training leaves open.}
+\label{fig:pillar2_bar}
+\end{figure}
+
+\textbf{Results at high budgets.}
+Table~\ref{tab:pillar2_higheps} reports the comparison at
+$\varepsilon\in\{0.3,0.5\}$.
+At $\varepsilon{=}0.5$, co-evolution maintains $\bar\varphi{=}0.626$ while
+EAT (trained at $\varepsilon{=}0.30$) degrades to $0.433$
+($\Delta{=}+0.193$); the gap reflects both adaptive curriculum and budget
+mismatch.
+A budget-matched EAT variant trained at $\varepsilon{=}0.50$ and a uniform
+Red Agent ablation are reported in Table~\ref{tab:uniformablation}.
+Figure~\ref{fig:coevo_recovery} visualizes the pre- vs.\ post-co-evolution
+F1 gain per protocol at $\varepsilon{=}0.3$.
+
+\begin{table}[htbp]
+\centering
+\caption{Pillar~2 at high budgets ($\varepsilon\in\{0.3,0.5\}$).
+Co-evolution trained at $\varepsilon_{\max}{=}0.50$;
+static at $\varepsilon_{\mathrm{train}}{=}0.05$;
+EAT trained at $\varepsilon{=}0.30$.}
+\label{tab:pillar2_higheps}
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{$\varepsilon=0.3$} &
+   \multicolumn{3}{c}{$\varepsilon=0.5$} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Protocol & co-evo & static & EAT & co-evo & static & EAT \\
+\midrule
+HTTP       & 0.9659 & 0.6142 & 0.5873 & 0.5764 & 0.3354 & 0.3044 \\
+DNS        & 0.9807 & 0.8258 & 0.8327 & 0.4616 & 0.3192 & 0.3201 \\
+SSH        & 0.9970 & 0.9917 & 0.9923 & 0.7816 & 0.5880 & 0.5636 \\
+FTP        & 0.9992 & 0.9558 & 0.9403 & 0.9321 & 0.7390 & 0.6294 \\
+TCP\_OTHER & 0.9086 & 0.3955 & 0.4388 & 0.4506 & 0.2550 & 0.2803 \\
+UDP\_OTHER & 0.9610 & 0.9616 & 0.9552 & 0.5519 & 0.5263 & 0.5006 \\
+\midrule
+Mean & \textbf{0.9687} & 0.7908 & 0.7911 &
+      \textbf{0.6257} & 0.4605 & 0.4331 \\
+\midrule
+$\Delta_\text{co-st}$  & \multicolumn{3}{c}{$+0.178$} &
+                          \multicolumn{3}{c}{$+0.165$} \\
+$\Delta_\text{co-EAT}$ & \multicolumn{3}{c}{$+0.178$} &
+                          \multicolumn{3}{c}{$+0.193$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Uniform Red Agent ablation and budget-matched baselines at
+$\varepsilon{=}0.5$. \textit{Uniform}: $\pi_t{=}\mathbf{1}/K$
+(no Exp3 feedback). \textit{Static-0.5} and \textit{EAT-0.5}: trained at
+$\varepsilon{=}0.50$.
+$\dag$~DNS Static-0.5 did not collapse in this run (F1$=$0.254); collapse
+was observed in an earlier run and remains a risk under direct
+$\varepsilon{=}0.50$ training.}
+\label{tab:uniformablation}
+\begin{tabular}{lcccccc}
+\toprule
+Protocol & Exp3 & Uniform & Static-0.5 & EAT-0.5 &
+$\Delta_\text{Exp3-Unif}$ & $\Delta_\text{co-Stat0.5}$ \\
+\midrule
+HTTP       & 0.5699 & 0.8742 & 0.9315 & 0.9918 & $-0.3043$ & $-0.3616$ \\
+DNS        & 0.4640 & 0.9918 & 0.2539 & 0.9996 & $-0.5278$ & $+0.2100$ \\
+SSH        & 0.7948 & 0.9290 & 0.9356 & 1.0000 & $-0.1342$ & $-0.1408$ \\
+FTP        & 0.9328 & 0.9981 & 0.9964 & 0.9994 & $-0.0653$ & $-0.0636$ \\
+TCP\_OTHER & 0.4553 & 0.9704 & 0.9946 & 0.9996 & $-0.5151$ & $-0.5394$ \\
+UDP\_OTHER & 0.5585 & 0.9377 & 0.8438 & 0.9963 & $-0.3791$ & $-0.2852$ \\
+\midrule
+Mean & 0.6292 & \textbf{0.9502} & 0.8260 & \textbf{0.9978} &
+$-0.3210$ & $-0.1968$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{fig/fig9_coevo_hardening_recovery.pdf}
+\caption{Pre-hardening (red) vs.\ post-co-evolution (green) F1 per
+protocol at $\varepsilon{=}0.3$. Co-evolution dominates at
+$\varepsilon\geq0.3$; regression at low $\varepsilon$ reflects the
+robustness-accuracy tradeoff of training at $\varepsilon_{\max}{=}0.50$.}
+\label{fig:coevo_recovery}
+\end{figure}
+
+\textbf{Strategy entropy.}
+$H(\pi_t)$ remains near-uniform throughout all 50 generations
+($H\approx2.01$--$2.17$ nats, 92--99\% of $\ln9$), indicating that no
+single strategy consistently dominates.
+Two explanations account for this: slow Exp3 weight concentration over
+only $T{=}50$ generations and progressive ASR equalization across
+strategies — which is itself a success criterion for the hardening
+procedure.
+
+\begin{Remark}
+\label{rmk:checkpoint}
+A terminological clarification is required to read the tables of this
+section correctly. Two distinct objects are called ``static'' in this
+paper. (a)~The \emph{Static FGSM baseline} of
+Table~\ref{tab:pillar2} is a separately trained comparison system whose
+LoRA adapters are hardened with a fixed FGSM curriculum at
+$\varepsilon_{\mathrm{train}}{=}0.05$; it is a baseline, never deployed.
+(b)~The \emph{pre-co-evolution Pillar-1 checkpoint} is the adapter
+produced by Algorithm~\ref{alg:tier1_training} (clean $+$ adversarial
+cross-entropy at $\varepsilon_{\mathrm{train}}$), i.e.\ the input to the
+Red-Blue loop. In the reported run, checkpoint selection retained the
+pre-co-evolution Pillar-1 checkpoint~(b) over the co-evolved adapter for
+five of six protocols, because the co-evolved adapter did not improve on
+it at $\varepsilon{=}0.1$. This says nothing about baseline~(a): as
+Table~\ref{tab:pillar2} shows, the deployed detectors exceed the Static
+FGSM baseline by $+0.14$ to $+0.59$ on every protocol at
+$\varepsilon{=}0.1$, and there is no contradiction between that table and
+this remark.
+The co-evolutionary advantage over the pre-co-evolution checkpoint
+manifests at higher budgets
+(Table~\ref{tab:pillar2_higheps}).
+Throughout the experiments, ``post-hardening'' (equivalently
+``post-co-evolution'') refers to the \emph{deployed} Tier-1 detector after
+this checkpoint-selection step: the co-evolved adapter when it improves
+on its pre-co-evolution counterpart, and the pre-co-evolution Pillar-1
+checkpoint otherwise. It does not imply that every reported value
+originates from a co-evolved checkpoint, and it never refers to the
+Static FGSM comparison baseline of Table~\ref{tab:pillar2}.
+\end{Remark}
+
+\paragraph{Discussion.}
+At $\varepsilon{=}0.5$, both the Uniform Red Agent and EAT-0.5 outperform
+Exp3 co-evolution.
+This is explained by co-evolution's progressive $\varepsilon$-escalation
+schedule: the Blue Agent accumulates gradient steps at intermediate budgets
+before reaching $\varepsilon_{\max}{=}0.50$, whereas Static-0.5 and EAT-0.5
+train exclusively at $0.50$.
+The Exp3 advantage therefore manifests at mixed-budget evaluation
+($\varepsilon{=}0.1$ in Table~\ref{tab:pillar2} and $\varepsilon{=}0.3$ in
+Table~\ref{tab:pillar2_higheps}), not at the extreme fixed budget.
+A budget-matched co-evolutionary run
+($\varepsilon_{\mathrm{start}}{=}\varepsilon_{\max}{=}0.50$) is deferred to
+future work.
+More critically, the near-uniform strategy entropy
+($H(\pi_t)\approx0.92$--$0.99\,\ln 9$) shows that Exp3 does not
+concentrate on a dominant worst-case strategy within the $T{=}50$
+horizon. The empirical advantage of adaptive over non-adaptive strategy
+selection is, therefore, not established at a fixed high budget, and the
+benefit observed at mixed budgets is partly confounded with the
+$\varepsilon$-escalation schedule; the budget- and schedule-matched
+ablation above is required to substantiate
+Proposition~\ref{prop:nonstat} empirically.
+Figure~\ref{fig:coevo_delta} shows $\Delta F_1$ (co-evolved $-$ static)
+across $\varepsilon\in\{0.01,\ldots,0.50\}$; the deficit at low
+$\varepsilon$ reverses at the budgets where the static baseline collapses.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\linewidth]{fig/fig6b_coevo_vs_static_delta.pdf}
+\caption{$\Delta F_1$ (co-evolved $-$ static) across budgets
+$\varepsilon\in\{0.01,\ldots,0.50\}$. The deficit at low $\varepsilon$
+reverses at high budget where the static baseline collapses.}
+\label{fig:coevo_delta}
+\end{figure}
+
+A $(\gamma, c)$ grid over $\gamma \in \{0.01, 0.03, 0.1\}$ and
+$c \in \{1, 3, 5\}$ on TCP\_OTHER and SSH (subsampled short-horizon runs)
+shows that co-evolution outcomes are sensitive to the rate amplifier:
+$c{=}1$ is uniformly stable ($\Phi \ge 0.76$ on all six runs), whereas
+$c \ge 3$ produces occasional training collapse ($\Phi < 0.01$ in 4 of
+12 runs). The three $\Phi{=}0$ collapses show premature entropy
+concentration ($H(\pi) < 0.7$ nats versus $\approx 2.1$ nats in typical
+stable runs), although low entropy is not by itself predictive of
+collapse: one run with $H(\pi){=}0.70$ nats attains $\Phi{=}1.0$.
+The exploration floor $\gamma$ has a comparatively minor effect. These
+short-horizon results indicate the deployed configuration benefits from
+the conservative end of the amplifier range, and that the full-horizon
+checkpoint-selection step of this section is the operative safeguard
+against collapse (Table~\ref{tab:exp3_grid}).
+
+\begin{table}[htbp]
+\centering
+\caption{Exp3 $(\gamma, c)$ sensitivity on \texttt{TCP\_OTHER} and
+\texttt{SSH} (subsampled short-horizon runs). $\Phi$: per-run mean
+robustness; entropy: final strategy-distribution entropy $H(\pi)$.}
+\label{tab:exp3_grid}
+\begin{tabular}{cclcc}
+\toprule
+$\gamma$ & $c$ & Protocol & $\Phi$ & Entropy (nats) \\
+\midrule
+0.01 & 1.0 & TCP\_OTHER & 0.7941 & 2.1371 \\
+0.01 & 1.0 & SSH        & 0.8655 & 1.9687 \\
+0.01 & 3.0 & TCP\_OTHER & 0.9590 & 2.1640 \\
+0.01 & 3.0 & SSH        & 0.0023 & 1.2092 \\
+0.01 & 5.0 & TCP\_OTHER & 0.9938 & 2.1634 \\
+0.01 & 5.0 & SSH        & 0.8489 & 1.4597 \\
+\midrule
+0.03 & 1.0 & TCP\_OTHER & 0.9987 & 2.1656 \\
+0.03 & 1.0 & SSH        & 0.7667 & 1.9787 \\
+0.03 & 3.0 & TCP\_OTHER & 0.9988 & 2.1657 \\
+0.03 & 3.0 & SSH        & 0.0000 & 0.6276 \\
+0.03 & 5.0 & TCP\_OTHER & 0.0000 & 0.6016 \\
+0.03 & 5.0 & SSH        & 1.0000 & 0.6977 \\
+\midrule
+0.10 & 1.0 & TCP\_OTHER & 0.9991 & 2.1698 \\
+0.10 & 1.0 & SSH        & 0.8307 & 1.9420 \\
+0.10 & 3.0 & TCP\_OTHER & 0.9848 & 1.9345 \\
+0.10 & 3.0 & SSH        & 1.0000 & 2.0113 \\
+0.10 & 5.0 & TCP\_OTHER & 0.0000 & 0.4858 \\
+0.10 & 5.0 & SSH        & 0.9898 & 1.5715 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Multi-seed stability of the Exp3 grid.}
+Table~\ref{tab:exp3_grid} reports a single seed per cell. To quantify
+collapse frequency rather than a single realization, the same
+$(\gamma,c)$ grid on \texttt{TCP\_OTHER}/\texttt{SSH} was repeated over
+3 random seeds (18 protocol$\times$seed runs per $(\gamma,c)$ cell,
+pooled below over both protocols).
+
+\begin{table}[htbp]
+\centering
+\caption{Multi-seed Exp3 $(\gamma,c)$ sensitivity (3 seeds
+$\times$ 2 protocols per cell, subsampled short-horizon runs).
+$\bar\Phi$/$\sigma_\Phi$: mean/std of per-run $\Phi$; collapse
+frequency: fraction of the 6 runs with $\Phi<0.01$.
+$c{=}3$ is the deployed rate amplifier.}
+\label{tab:exp3_multiseed}
+\begin{tabular}{cccccc}
+\toprule
+$\gamma$ & $c$ & $\bar\Phi$ & $\sigma_\Phi$ & Collapse freq.\ & $n$ \\
+\midrule
+0.01 & 1.0 & 0.9519 & 0.0911 & 0.000 & 6 \\
+0.01 & 3.0 & 0.8230 & 0.4002 & 0.167 & 6 \\
+0.01 & 5.0 & 0.8461 & 0.3600 & 0.000 & 6 \\
+0.03 & 1.0 & 0.8825 & 0.2652 & 0.000 & 6 \\
+0.03 & 3.0 (deployed) & 0.8234 & 0.4004 & 0.167 & 6 \\
+0.03 & 5.0 & 0.8631 & 0.3194 & 0.000 & 6 \\
+0.10 & 1.0 & 0.8530 & 0.3385 & 0.000 & 6 \\
+0.10 & 3.0 & 0.8259 & 0.4017 & 0.167 & 6 \\
+0.10 & 5.0 & 0.8680 & 0.3048 & 0.000 & 6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The multi-seed grid confirms the single-seed pattern rather than
+overturning it: every $c{=}3$ cell has a $1/6$ collapse frequency
+regardless of $\gamma$, while every $c{=}1$ cell has zero collapses over
+the 18 runs and the lowest variance ($\sigma_\Phi{\le}0.34$ vs.\
+${\ge}0.40$ at $c{=}3$). $c{=}1$ is therefore the more stable choice
+\emph{under this reduced-cost, 2-protocol, short-horizon proxy}, and we
+report this as a limitation rather than resolve it by silently
+re-running the full 6-protocol, $T{=}50$ deployed training at $c{=}1$,
+which was outside the available compute budget for this revision. Two
+considerations bound the practical impact of the instability on the
+reported results: (i)~the checkpoint-selection safeguard of
+Remark~\ref{rmk:checkpoint} already discards any co-evolved run that
+underperforms its static counterpart, and none of the six deployed
+full-horizon ($T{=}50$) runs at $c{=}3$
+(Table~\ref{tab:pillar2}) exhibited the collapse pattern seen here; and
+(ii)~the collapses in Table~\ref{tab:exp3_multiseed} occur in a
+2-protocol, 20k-row-subsampled, short-horizon harness constructed for
+this sensitivity study, not in the deployed pipeline. We do not treat
+this as evidence that $c{=}3$ is safe in general: it should be
+understood as an unresolved training-stability risk that checkpoint
+selection currently masks rather than eliminates, and $c{=}1$ is
+recommended as the more conservative default for future deployments or
+re-training runs.
+
+\subsection{Pillar 3: Routing Cost on Clean In-Distribution Data}
+\label{subsec:exp_p3}
+
+\textbf{Setup.}
+
+This experiment measures the tier routing distribution and expected
+inference cost $\mathbb{E}[c(\rho(x))]$ on clean and adversarial test data.
+
+\textbf{Results.}
+On clean data, five of six protocols exit 100\% at Tier~1
+(Table~\ref{tab:pillar3}); \texttt{HTTP} routes 0.2\% to Tier~2, yielding
+$\mathbb{E}[c]{=}25.4$~ms for that protocol and a mean of
+$\mathbb{E}[c(x)]{=}5.4$~ms.
+
+\begin{table}[htbp]
+\centering
+\caption{Pillar~3 routing on clean test data
+($\tau_{\mathrm{esc}}{=}0.1667$, $\tau^*_{\mathrm{cls}}{=}0.8333$).
+Near-100\% Tier-1 routing verifies threshold calibration;
+see Table~\ref{tab:pillar3_adv} for adversarial routing.}
+\label{tab:pillar3}
+\begin{tabular}{lcccccc}
+\toprule
+Protocol & $Tier1$ (\%) & $Tier2$ (\%) & $Tier3$ (\%) &
+$\hat{\tau}^*_p$ & $\mathbb{E}[c]$ (ms) & MT $F_1$ \\
+\midrule
+HTTP       &  99.8 & 0.2 & 0.0 & 0.460 & 25.385 & 0.9989 \\
+DNS        & 100.0 & 0.0 & 0.0 & 0.833 &  1.415 & 1.0000 \\
+SSH        & 100.0 & 0.0 & 0.0 & 0.050 &  1.415 & 1.0000 \\
+FTP        & 100.0 & 0.0 & 0.0 & 0.833 &  1.415 & 1.0000 \\
+TCP\_OTHER & 100.0 & 0.0 & 0.0 & 0.100 &  1.415 & 1.0000 \\
+UDP\_OTHER & 100.0 & 0.0 & 0.0 & 0.833 &  1.415 & 1.0000 \\
+\midrule
+Mean       & 100.0 & 0.0 & 0.0 & ---   &  5.410 & 0.9998 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+This is the theoretically expected outcome: high clean F1 concentrates
+outputs near 0 or 1, keeping virtually all flows outside the uncertain
+zone $[0.1667,\,0.8333)$.
+Under adversarial inputs (PGD-20, $\varepsilon{=}0.3$), 97.0\% of flows
+still exit at Tier~1 (Table~\ref{tab:pillar3_adv}), with a mean
+$\mathbb{E}[c(x)]{\approx}359$~ms --- a $33.4\times$ speedup versus
+routing all flows through Tier~2.
+
+\begin{table}[htbp]
+\centering
+\caption{Routing distribution under adversarial inputs
+(PGD-20, $\varepsilon{=}0.3$).
+$c_1{=}1.415$~ms, $c_2{\approx}11{,}986$~ms; $T_3$ fraction negligible.
+Tier fractions are given to two decimals: because $c_2$ is four orders of
+magnitude larger than $c_1$, $\mathbb{E}[c]$ is sensitive to the second
+decimal of the Tier-2 fraction, and one-decimal display rounding
+(e.g.\ \texttt{DNS} $1.55\% \to 1.6\%$) does not reproduce the reported
+$\mathbb{E}[c]$.}
+\label{tab:pillar3_adv}
+\begin{tabular}{lccc}
+\toprule
+Protocol & $Tier1$ (\%) & $Tier2$ (\%) & $\mathbb{E}[c]$ (ms) \\
+\midrule
+HTTP       & 91.50  & 8.50 & 1020.13 \\
+DNS        & 98.45  & 1.55 &  187.18 \\
+SSH        & 99.80  & 0.20 &   25.39 \\
+FTP        & 100.00 & 0.00 &    1.42 \\
+TCP\_OTHER & 94.90  & 5.10 &  612.65 \\
+UDP\_OTHER & 97.45  & 2.55 &  307.03 \\
+\midrule
+Mean       & 97.02  & 2.98 &  358.97 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:pillar3_tier_f1} and Figure~\ref{fig:routing} report
+per-tier F1 and routing distributions; Tier~2 (SecureBERT, LoRA
+fine-tuned) recovers substantial F1 on the flows Tier~1 struggles with
+(e.g., \texttt{HTTP}: Tier-1 F1$=$0.97 $\to$ Tier-2 F1$=$1.00).
+
+\noindent\textbf{End-to-end throughput.}
+Table~\ref{tab:latency_mixes} profiles end-to-end cost under three
+traffic mixes. With measured tier costs $c_1{=}1.415$\,ms and
+$c_2{=}11{,}986$\,ms (batch 256), benign fractions of $90\%$, $50\%$, and
+$10\%$ yield expected per-flow costs of $7.93$, $7.37$, and $6.48$\,ms
+and throughputs of $32{,}297$, $34{,}758$, and $39{,}535$ flows/s
+respectively, at $0.79$\,GB peak GPU memory; escalation remains
+$\le 0.05\%$ across mixes because attack flows are classified with high
+confidence and bypass the uncertain zone. Routing under adversarially
+perturbed inputs is covered by the PGD-20 experiment
+(Table~\ref{tab:pillar3_adv}), which retains a $33.4\times$ speedup over
+exhaustive Tier-2 routing.
+
+\begin{table}[htbp]
+\centering
+\caption{Per-tier adversarial F1 on escalated flows
+(PGD-20, $\varepsilon{=}0.3$). Tier~2 and Tier~3 F1 evaluated on
+escalated sub-population only; $n$ gives sample count.
+$\dag$~Low-sample estimate ($n{<}20$); CI unreliable.}
+\label{tab:pillar3_tier_f1}
+\begin{tabular}{lcccc}
+\toprule
+Protocol & Tier1 F1 & Tier2 F1 & Tier3 F1 & Escalated (\%) \\
+\midrule
+HTTP       & 0.9658 & $1.0000$~$(n{=}159)$     & $0.0000^\dag$~$(n{=}1)$   & 8.0 \\
+DNS        & 0.9569 & $0.9524^\dag$~$(n{=}35)$ & $0.6667^\dag$~$(n{=}2)$   & 1.8 \\
+SSH        & 0.9935 & $0.0000^\dag$~$(n{=}4)$  & ---~$(n{=}0)$             & 0.2 \\
+FTP        & 0.9989 & ---~$(n{=}0)$            & ---~$(n{=}0)$             & 0.0 \\
+TCP\_OTHER & 0.9252 & $1.0000$~$(n{=}96)$      & ---~$(n{=}0)$             & 4.8 \\
+UDP\_OTHER & 0.9274 & $0.8602^\dag$~$(n{=}53)$ & $0.8889^\dag$~$(n{=}10)$  & 2.6 \\
+\midrule
+Mean       & $0.9438^\ddag$ & $0.953^\ddag$ & --- & $2.9^\S$ \\
+\bottomrule
+\end{tabular}
+{\footnotesize $\ddag$~Mean over the four protocols with a usable
+escalated sub-population (HTTP, DNS, TCP\_OTHER, UDP\_OTHER); SSH and FTP
+excluded ($n{<}20$). The same four-protocol restriction applies to the
+Tier-1 column so that the two columns are compared on the same
+sub-population: $(0.9658+0.9569+0.9252+0.9274)/4 = 0.9438$. The
+six-protocol arithmetic mean of the Tier-1 column is $0.9613$.
+$\S$~The escalated-fraction mean is over all six protocols. Escalated
+fractions differ from clean routing because adversarial perturbations push
+flows into the uncertain zone $[0.1667,\,0.8333)$.}
+\end{table}
+
+\noindent\textbf{Tier-3 marginal contribution.}
+At the deployed $\lambda{=}5$, only $0.04\%$ of flows leave Tier-1, and
+the multi-tier decision improves F1 over a Tier-1-only decision by at
+most $+0.0001$ even at $\varepsilon{=}0.5$: under the evaluated
+conditions the cascade operates as a two-tier system, and Tier-3
+functions as an insurance mechanism bounding worst-case error on
+doubly-uncertain flows rather than a routine cost-amortization stage.
+
+\begin{table}[htbp]
+\centering
+\caption{End-to-end throughput under three traffic mixes
+($c_1{=}1.415$~ms, $c_2{=}11{,}986$~ms, batch 256; peak GPU memory
+0.79~GB).}
+\label{tab:latency_mixes}
+\begin{tabular}{cccc}
+\toprule
+Mix (benign \%) & Escalation (\%) & $\mathbb{E}[c]$ (ms/flow) &
+Throughput (flows/s) \\
+\midrule
+90 & 0.05 & 7.93 & 32{,}297 \\
+50 & 0.05 & 7.37 & 34{,}758 \\
+10 & 0.04 & 6.48 & 39{,}535 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{fig/fig5_routing_latency.pdf}
+\caption{Pillar~3 routing distributions and tier latencies
+(Tables~\ref{tab:pillar3}--\ref{tab:pillar3_adv}).
+(a)~Clean routing. (b)~Adversarial routing (PGD-20, $\varepsilon{=}0.3$).
+(c)~Per-tier latency (log scale).}
+\label{fig:routing}
+\end{figure}
+
+\noindent\textbf{Controlled escalation-rate stress test.}
+The clean-traffic mixes of Table~\ref{tab:latency_mixes} all realize
+escalation rates $\le0.05\%$ because ordinary attacks are classified
+confidently and bypass the uncertain zone; they do not probe the
+burst regime the reviewer highlighted, where Tier-2's
+$c_2{\approx}11{,}986$~ms batch cost dominates. Synthetic batches were
+constructed with an \emph{exact} target Tier-1 escalation fraction
+(sampled from real uncertain-zone vs.\ confident flows) and timed
+end-to-end through \texttt{orchestrator.predict\_batch}, which queues
+Tier-2 calls sequentially in \texttt{cfg.t2\_batch\_size}-row chunks —
+this is the queueing behavior under escalation bursts.
+Table~\ref{tab:escalation_stress} reports measured (not expected) p50/p95/p99
+latency and throughput at controlled escalation rates of 1\%, 5\%, 10\%,
+25\%, and 50\%, crossed with Tier-1 batch size.
+
+\begin{table}[htbp]
+\centering
+\caption{Measured end-to-end latency/throughput under controlled
+escalation rates (realized rate closely tracks target; small deviations
+are due to integer-count rounding at fixed batch size).}
+\label{tab:escalation_stress}
+\begin{tabular}{ccccccc}
+\toprule
+Target esc.\ & Batch & Realized esc.\ & p50 (ms) & p95 (ms) & p99 (ms) & Throughput (fps) \\
+\midrule
+1\%  & 64   & 1.6\%  &    47.9    &    49.2    &    49.7    & 1{,}330.7 \\
+1\%  & 256  & 1.2\%  &   122.8    &   124.4    &   124.8    & 2{,}083.3 \\
+1\%  & 1024 & 1.0\%  &   384.2    &   385.6    &   385.7    & 2{,}676.3 \\
+5\%  & 64   & 4.7\%  &   123.4    &   124.3    &   126.3    &   520.4 \\
+5\%  & 256  & 5.1\%  &   485.3    &   488.7    &   489.3    &   527.5 \\
+5\%  & 1024 & 5.0\%  & 1{,}901.5  & 1{,}905.6  & 1{,}906.2  &   538.8 \\
+10\% & 64   & 9.4\%  &   229.0    &   230.2    &   230.4    &   280.6 \\
+10\% & 256  & 10.2\% &   975.4    &   976.2    &   976.3    &   262.7 \\
+10\% & 1024 & 10.0\% & 3{,}787.6  & 3{,}828.2  & 3{,}860.9  &   269.8 \\
+25\% & 64   & 25.0\% &   595.3    &   596.8    &   598.3    &   107.6 \\
+25\% & 256  & 25.0\% & 2{,}371.1  & 2{,}372.8  & 2{,}373.3  &   108.2 \\
+25\% & 1024 & 25.0\% & 9{,}634.6  & 9{,}879.2  & 9{,}962.9  &   106.2 \\
+50\% & 64   & 50.0\% & 1{,}185.8  & 1{,}211.7  & 1{,}217.5  &    53.8 \\
+50\% & 256  & 50.0\% & 4{,}787.3  & 4{,}905.8  & 4{,}911.8  &    53.3 \\
+50\% & 1024 & 50.0\% & 19{,}308.0 & 19{,}467.0 & 19{,}501.6 &    53.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Throughput degrades from $32$--$40$k~flows/s under the near-zero
+escalation clean mixes (Table~\ref{tab:latency_mixes}) to
+$53$--$2{,}677$~flows/s under controlled bursts, i.e.\ a
+$12$--$620\times$ reduction depending on batch size and escalation rate,
+and p99 latency at 50\% escalation reaches $19.5$~s at batch 1024.
+p95/p99 track p50 closely at low escalation ($\le5\%$) but separate
+under higher, larger-batch bursts (e.g.\ 25\% esc., batch 1024: p50
+$9{,}635$~ms vs.\ p99 $9{,}963$~ms), consistent with sequential Tier-2
+queueing variance. This confirms the reviewer's concern quantitatively:
+expected-cost figures computed from tier proportions
+(Table~\ref{tab:latency_mixes}) substantially overstate throughput under
+sustained escalation bursts, and the ``real-time, high-throughput''
+framing in this paper is scoped to the low-escalation clean-traffic
+regime; sustained adversarial or uncertain-heavy traffic requires either
+Tier-2 batching/parallelization not implemented here, or an explicit
+admission-control policy, both left as future work.
+
+\noindent\textbf{Batch-size sensitivity and CPU-only performance.}
+Table~\ref{tab:batchsize} profiles Tier-1-only throughput vs.\ batch
+size; per-sample latency falls from $1{,}093.27$~$\mu$s
+($\approx 1.09$~ms) at batch~1 to $3.04$~$\mu$s at batch 4096 due to fixed
+per-batch overhead --- a $360\times$ reduction --- while
+per-batch latency rises from $1.09$ to $12.46$~ms, so batch size is a
+throughput/burst-latency tradeoff rather than a free parameter.
+Tier-1 CPU-only inference (Intel Core i9-10900X, batch 256) reaches
+$1.37$~ms/batch versus $1.42$~ms/batch on the TITAN~Xp GPU
+(Table~\ref{tab:cpu_gpu}): at this batch size and model scale ($L{=}4$,
+$d_{\mathrm{model}}{=}64$), Tier-1 is not GPU-bound, and CPU-only
+deployment is a practical option for the fast path; the reported
+$c_2{\approx}11{,}986$~ms Tier-2 (SecureBERT) cost remains GPU-bound and
+is the actual bottleneck under escalation.
+
+\begin{table}[htbp]
+\centering
+\caption{Tier-1 throughput vs.\ batch size (TITAN Xp, single-batch
+timing).}
+\label{tab:batchsize}
+\begin{tabular}{cccc}
+\toprule
+Batch size & ms/batch & $\mu$s/sample & Throughput (fps) \\
+\midrule
+1    &  1.09 & 1093.27 & 914.7 \\
+16   &  1.10 &   68.47 & 14{,}604.9 \\
+64   &  1.13 &   17.72 & 56{,}426.5 \\
+256  &  1.21 &    4.73 & 211{,}491.3 \\
+1024 &  3.80 &    3.71 & 269{,}238.6 \\
+4096 & 12.46 &    3.04 & 328{,}799.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Tier-1 CPU vs.\ GPU latency at batch 256.}
+\label{tab:cpu_gpu}
+\begin{tabular}{lcc}
+\toprule
+Device & ms/batch & $\mu$s/sample \\
+\midrule
+CPU (i9-10900X) & 1.366 & 5.334 \\
+GPU (TITAN Xp)  & 1.415 & 5.527 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Component Ablation}
+\label{subsec:component_ablation}
+
+Table~\ref{tab:component_ablation} consolidates the seven-configuration
+component ablation; the training-objective and autoencoder-fusion
+ablations follow in this subsection. Configurations (i), (iv), (v), and
+(vii) are quantified from controlled comparisons in the preceding
+subsections; configuration (iii) is additionally measured at
+$\varepsilon{=}0.1$, where LoRA detectors \emph{without} adversarial
+training attain $\Phi{=}0.9991$ (\texttt{HTTP}) and $1.0000$ on the
+remaining five strata, indicating that low-budget attacks are largely
+absorbed by clean-trained detectors and the contribution of adversarial
+training emerges at higher budgets (static vs.\ co-evolved at
+$\varepsilon{=}0.5$, Table~\ref{tab:pillar2_higheps}).
+Removing Tier-2/Tier-3 entirely (configuration (vii), Tier-1-only
+decisions) yields F1 between $0.9988$ (\texttt{HTTP}) and $1.0000$,
+consistent with the $\le{+}0.0001$ multi-tier marginal gain reported in
+Section~\ref{subsec:exp_p3}.
+Configurations (ii) and (vi) are measured under the same matched-condition harness as (iv)/(v)
+(2-protocol subsample, identical Red strategy and step budget,
+$\varepsilon{=}0.1$): (ii) unfreezes all \texttt{TransformerDetector}
+parameters instead of LoRA-only (full fine-tuning, no
+\texttt{TransformerWithLoRA} wrapper); (vi) replaces the severity-prior
+Exp3 initialization with a flat prior, leaving the bandit update itself
+unchanged.
+(ii) yields $\Phi{=}0.9987$ (\texttt{HTTP}) and $0.9995$
+(\texttt{TCP\_OTHER}), against $0.9994$ and $0.9994$ for the deployed
+LoRA-adapted detectors on the same two protocols
+(Table~\ref{tab:pillar2}): a $-0.0007$/$+0.0001$ split that is,
+like configuration~(i), not a significant robustness improvement from
+LoRA at this budget — LoRA's measured benefit is parameter efficiency
+(8.8\% of base parameters trainable, Table~\ref{tab:rank_sweep}), not a
+robustness gain over full fine-tuning.
+(vi) yields $\Phi{=}0.9898$ (\texttt{HTTP}) and $0.9876$
+(\texttt{TCP\_OTHER}), a $-0.0096$/$-0.0118$ drop from the
+severity-prior-initialized deployed configuration, indicating the
+domain-knowledge prior contributes a small but measurable early-exploration
+benefit that a flat prior does not recover within $T{=}50$ generations.
+
+\begin{table}[htbp]
+\centering
+\caption{Consolidated component ablation, all seven configurations
+measured under matched conditions.}
+\label{tab:component_ablation}
+\begin{tabular}{p{4.6cm}p{5.6cm}l}
+\toprule
+Configuration & Measured effect & Evidence \\
+\midrule
+(i) Unified non-stratified detector &
+Matched conditions: mean $\Delta\varphi{=}+0.0003$, no protocol
+significant at $\alpha{=}0.05$ (Table~\ref{tab:pillar1controlled}).
+Confounded comparison: mean $\Delta\Phi{=}+0.0428$, concentrated on
+heterogeneous strata (\texttt{TCP\_OTHER} $+0.2086$,
+\texttt{SSH} $+0.0300$; Table~\ref{tab:pillar1}) &
+Tables~\ref{tab:pillar1},~\ref{tab:pillar1controlled} \\
+(ii) Stratified without LoRA (full fine-tune) &
+$\Phi{=}0.9987$ (\texttt{HTTP}), $0.9995$ (\texttt{TCP\_OTHER});
+$\Delta$ vs.\ LoRA: $-0.0007$/$+0.0001$ (not significant) &
+This section \\
+(iii) LoRA without adversarial training &
+$\Phi{=}0.9991$ (\texttt{HTTP}), $1.0000$ on five strata
+($\varepsilon{=}0.1$) & This section \\
+(iv) Fixed-strategy adversarial training &
+Static baseline; collapses at $\varepsilon{=}0.5$ where co-evolution
+holds & Tables~\ref{tab:pillar2},~\ref{tab:pillar2_higheps} \\
+(v) Random multi-attack training &
+Uniform Red Agent baseline & Table~\ref{tab:uniformablation} \\
+(vi) Uniform-prior Exp3 &
+$\Phi{=}0.9898$ (\texttt{HTTP}), $0.9876$ (\texttt{TCP\_OTHER});
+$\Delta$ vs.\ severity prior: $-0.0096$/$-0.0118$ &
+This section \\
+(vii) No Tier-2/Tier-3 &
+Tier-1-only F1 spans $0.9988$--$1.0000$; multi-tier margin
+$\leq{+}0.0001$ even at $\varepsilon{=}0.5$ &
+Section~\ref{subsec:exp_p3} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Training-objective ablation.}
+The ASR-adaptive schedule (Table~\ref{tab:trades_variants}) dominates
+fixed-$\beta$ TRADES on both protocols, isolating the benefit of adapting
+regularization strength to the measured attack success rate. PGD-AT,
+however, is competitive on TCP\_OTHER and substantially stronger on HTTP
+under this short-budget subsampled regime, indicating that the
+KL-regularized objective is not uniformly superior to plain adversarial
+cross-entropy at high $\varepsilon$; this is reported as an honest
+boundary of the method.
+
+\begin{table}[t]
+\centering
+\caption[Training-objective ablation]{Training-objective ablation on
+two representative protocols (identical LoRA architecture and Red
+strategy; subsampled 20k-flow training sets; $\Phi$ at
+$\varepsilon{=}0.3$).}
+\label{tab:trades_variants}
+\begin{tabular}{lccc}
+\toprule
+Protocol & ASR-adaptive TRADES & Fixed-$\beta$ TRADES & PGD-AT \\
+\midrule
+HTTP        & 0.0766 & 0.0000 & 0.9659 \\
+TCP\_OTHER & 0.9890 & 0.7466 & 0.9876 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{AE hybrid fusion for \texttt{TCP\_OTHER}.}
+As shown in Table~\ref{tab:ae_ablation} and Figure~\ref{fig:ae_ablation},
+four AE fusion configurations are evaluated on \texttt{TCP\_OTHER}:
+(a)~\texttt{clf\_only} ($\alpha{=}1$);
+(b)~\texttt{ae\_only} ($\alpha{=}0$);
+(c)~\texttt{gate} (hard override when $e(x){>}\theta_{\mathrm{AE}}$);
+(d)~\texttt{weighted} ($\alpha$ tuned on validation).
+After co-evolutionary hardening, the classifier alone saturates
+performance: both \texttt{clf\_only} and \texttt{weighted} achieve
+F1$=$1.0000 and FPR$=$0.0001, while \texttt{gate} collapses to
+F1$=$0.0008 due to overlap between benign and attack reconstruction
+manifolds.
+The AE auxiliary score is therefore irrelevant post-hardening;
+\texttt{weighted} is recommended for pre-hardening deployments.
+
+\begin{table}[htbp]
+\centering
+\caption{\texttt{TCP\_OTHER} AE fusion ablation.
+$\star$~best post-hardening configuration.}
+\label{tab:ae_ablation}
+\begin{tabular}{lccc}
+\toprule
+Mode & Clean F1 & FPR & Best \\
+\midrule
+\texttt{clf\_only}  & 1.0000 & 0.0001 & $\star$ \\
+\texttt{ae\_only}   & 0.1903 & 0.0319 & \\
+\texttt{gate}       & 0.0008 & 0.0009 & \\
+\texttt{weighted}   & 1.0000 & 0.0001 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{fig/fig6_ae_ablation.PNG}
+\caption{AE fusion ablation for \texttt{TCP\_OTHER}.
+(a)~F1 per mode. (b)~FPR per mode.
+\texttt{clf\_only} dominates; \texttt{gate} collapses.}
+\label{fig:ae_ablation}
+\end{figure}
+
+Because the hardened classifier saturates
+(Table~\ref{tab:ae_ablation}), post-hardening performance is insensitive
+to $(\alpha, \theta_{\mathrm{AE}})$ over the useful range; the fusion is
+best understood as a pre-hardening safeguard for heterogeneous strata.
+
+\subsection{Empirical Validation of the Strategy-Distribution Gap}
+\label{subsec:exp_gap}
+The gap $\Delta_{a_i}(f_p)$ is measured for all $(a_i,p)$ pairs at
+$\varepsilon{=}0.1$ (Figure~\ref{fig:robustness_heatmap}), validating
+Proposition~\ref{prop:gap}.
+
+\textbf{Pre-hardening.}
+\texttt{DNS} shows the largest gap: FGSM F1$=$1.00 vs.\ PGD-7 worst-case
+$0.44$, giving $\Delta_{\mathrm{FGSM}}{=}0.56$.
+\texttt{SSH} shows $\Delta{=}0.39$.
+These gaps are invisible to single-strategy evaluation and directly
+motivate the Exp3 loop.
+
+\textbf{Post-hardening.}
+All gaps satisfy $\Delta_{a_i}(f_p)\leq0.01$.
+\texttt{FTP} and \texttt{UDP\_OTHER} reach $\Delta_{a_i}{=}0.000$ across
+all strategies, including C\&W-$\ell_2$ and Square Attack.
+Mean gap reduction: $74\times$ for \texttt{DNS}, $39\times$ for
+\texttt{SSH}.
+
+\noindent\textbf{Feasibility-projected robustness.}
+The feasibility-projection evaluation is applied on all six protocol strata, 
+three attacks (FGSM, PGD-20, APGD-CE), and three budgets
+($\varepsilon\in\{0.05,0.1,0.3\}$); adversarial examples are box-projected
+onto the per-feature empirical range of clean benign flows (a
+realizable-marginal approximation, not a protocol-semantic constraint —
+see the scope limitation below).
+At $\varepsilon\in\{0.05,0.1\}$ the earlier finding is confirmed and now
+holds dataset-wide: F1 changes by at most $0.0022$ across all 6 protocols
+$\times$ 3 attacks, and \texttt{DNS}, \texttt{SSH}, \texttt{FTP},
+\texttt{TCP\_OTHER}, \texttt{UDP\_OTHER} are unaffected at
+$\varepsilon{=}0.05$.
+At $\varepsilon{=}0.3$, however, the wider coverage surfaces a
+materially different picture on the two heterogeneous strata
+(Table~\ref{tab:feasibility_ext}): \texttt{TCP\_OTHER} drops from
+F1$=0.865$ to $0.650$ under PGD-20 ($\Delta{=}{-}0.2152$) and from
+$0.897$ to $0.799$ under APGD-CE ($\Delta{=}{-}0.0980$), and \texttt{HTTP}
+drops from $0.943$ to $0.894$ under PGD-20 ($\Delta{=}{-}0.0485$). The
+four homogeneous strata (\texttt{DNS}, \texttt{SSH}, \texttt{FTP},
+\texttt{UDP\_OTHER}) remain within $\pm0.015$ of their unconstrained
+values at every budget, including two small \emph{positive} deltas on
+\texttt{FTP} where projection removes an infeasible component of the
+attack.
+The claim that reported robustness is ``not an artifact of physically
+impossible perturbations'' is accordingly restricted: it holds at
+$\varepsilon\le0.1$ across all strata and at $\varepsilon{=}0.3$ on the
+four homogeneous strata, but does \emph{not} hold at $\varepsilon{=}0.3$
+on \texttt{HTTP}/\texttt{TCP\_OTHER}, where a non-trivial share of the
+reported worst-case robustness is attributable to feature combinations
+outside the empirical benign range. Full protocol-semantic realizability
+(integer packet counts, duration--rate consistency, forward/backward-flow
+relationships in raw feature space) remains open, and the empirical-range
+box projection used here is a weaker guarantee than a constraint-aware
+attack; both are stated as open limitations in
+Section~\ref{sec:conclusion}.
+
+\begin{table}[htbp]
+\centering
+\caption{Feasibility-projected robustness at $\varepsilon{=}0.3$
+(largest-budget, worst-case regime), all six protocols
+$\times$ three attacks. $\Delta = F1_{\mathrm{feasible}} -
+F1_{\mathrm{unconstrained}}$. $\varepsilon\in\{0.05,0.1\}$ results
+(max.\ $|\Delta|{=}0.0022$, all strata) are summarized in text.}
+\label{tab:feasibility_ext}
+\begin{tabular}{lcccc}
+\toprule
+Protocol & Attack & $F1_{\mathrm{unconstrained}}$ & $F1_{\mathrm{feasible}}$ & $\Delta$ \\
+\midrule
+HTTP       & FGSM                & 0.9908 & 0.9886 & $-0.0022$ \\
+HTTP       & PGD-20              & 0.9427 & 0.8941 & $-0.0485$ \\
+HTTP       & APGD-CE             & 0.9648 & 0.9384 & $-0.0264$ \\
+DNS        & FGSM                & 0.9991 & 0.9991 & $\phantom{-}0.0000$ \\
+DNS        & PGD-20              & 0.9913 & 0.9766 & $-0.0146$ \\
+DNS        & APGD-CE             & 0.9956 & 0.9821 & $-0.0136$ \\
+SSH        & FGSM/PGD-20/APGD-CE & 0.9987 & 0.9987 & $\phantom{-}0.0000$ \\
+FTP        & FGSM/PGD-20/APGD-CE & 0.9985 & 0.9996 & $+0.0011$ \\
+TCP\_OTHER & FGSM                & 0.9516 & 0.9293 & $-0.0223$ \\
+TCP\_OTHER & PGD-20              & 0.8649 & 0.6497 & $-0.2152$ \\
+TCP\_OTHER & APGD-CE             & 0.8966 & 0.7986 & $-0.0980$ \\
+UDP\_OTHER & FGSM                & 0.9918 & 0.9918 & $\phantom{-}0.0000$ \\
+UDP\_OTHER & PGD-20              & 0.9394 & 0.9442 & $+0.0048$ \\
+UDP\_OTHER & APGD-CE             & 0.9608 & 0.9625 & $+0.0017$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{fig/fig3_robustness_heatmap.pdf}
+\caption{Strategy-distribution gap matrix $\Delta_{a_i}(f_p)$
+post-hardening (6 protocols $\times$ 9 strategies, $\varepsilon{=}0.1$).
+All gaps $\leq0.01$, validating Proposition~\ref{prop:gap}.}
+\label{fig:robustness_heatmap}
+\end{figure}
+
+\subsection{Dataset Integrity: Duplication, Temporal Split, and
+Feature-Leakage Audit}
+\label{subsec:exp_integrity}
+
+The protocol-stratified random 70/15/15 split
+(Table~\ref{tab:dataset}) is audited along four axes: exact/near-duplicate
+flows across train/test, a chronologically-ordered (temporal) re-split
+and retrain, mutual-information feature-leakage screening, and a
+with/without-SMOTE comparison. Flow ID, source/destination IP, and
+timestamp are excluded from the 83-dim feature vector upstream of all four
+checks. Destination port is \emph{not} excluded: it is one of the 83
+CICFlowMeter columns and is retained in the feature vector, in addition to
+being used upstream as the protocol-stratification key. It is therefore
+included in the leakage screening below, where it surfaces as the
+top-MI feature on \texttt{TCP\_OTHER} --- precisely the kind of
+near-deterministic proxy this audit is designed to expose, and a caveat we
+state explicitly rather than remove by silently dropping the column. The
+residual risk audited here is duplication and leakage \emph{within} this
+feature space.
+
+\noindent\textbf{Exact/near-duplicate audit.}
+Table~\ref{tab:dup_audit} reports exact and near-duplicate ($\ell_\infty$
+distance $<10^{-3}$ in normalized feature space) counts of test flows
+that also appear in the training partition. Five of six protocols show
+negligible duplication (exact $\le0.02\%$, near $\le1.45\%$).
+\texttt{FTP} is the exception: $55.6\%$ of test flows are exact
+duplicates of a training flow and $63.5\%$ are near-duplicates,
+attributable to the low behavioral diversity of the FTP brute-force
+attack family (a small number of near-identical login-attempt flow
+shapes repeated at scale). This is flagged as a genuine limitation of the
+\texttt{FTP} stratum's near-perfect F1: it should be read as evidence
+that the pattern is easy to memorize, not fully independent evidence of
+generalization.
+
+\begin{table}[htbp]
+\centering
+\caption{Exact and near-duplicate (normalized $\ell_\infty$ distance
+$<10^{-3}$) test flows also present in the training partition.}
+\label{tab:dup_audit}
+\begin{tabular}{lrrr}
+\toprule
+Protocol & $N_{\mathrm{train}}$ & Exact dup.\ (\%) & Near dup.\ (\%) \\
+\midrule
+HTTP       & 1{,}666{,}704 & 0.007           & 1.445 \\
+DNS        & 1{,}515{,}210 & 0.006           & 0.032 \\
+SSH        &   210{,}000   & 0.019           & 0.098 \\
+FTP        &   418{,}422   & \textbf{55.648} & \textbf{63.511} \\
+TCP\_OTHER &   210{,}000   & 0.011           & 0.105 \\
+UDP\_OTHER &   408{,}948   & 0.014           & 0.184 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Temporal split.}
+Each protocol was re-split chronologically (first 70\% by capture time
+$\to$ train, next 15\% $\to$ val, last 15\% $\to$ test) and the detector
+retrained end-to-end with preprocessing (median-impute, log1p, Quantile
+Transformer, SMOTE) refit on the temporal-train partition only.
+Table~\ref{tab:temporal_split} compares temporal-test F1 against the
+random-split reference. \texttt{SSH} and \texttt{FTP} are unaffected
+(both stay at F1$=1.0000$; for \texttt{FTP} this is consistent with the
+low-diversity explanation above, since temporal ordering does not remove
+near-duplicate flow shapes). \texttt{HTTP} and \texttt{DNS} degrade
+marginally ($\le0.31$pp). \texttt{TCP\_OTHER} ($-0.92$pp) and especially
+\texttt{UDP\_OTHER} ($-2.14$pp) show the largest, non-trivial degradation,
+indicating genuine (if modest) temporal drift on the two catch-all
+strata. Results remain within-distribution and strong (F1$\ge0.979$
+throughout) under temporal holdout, but the random-split numbers
+elsewhere in the paper should not be read as ruling out temporal drift on
+\texttt{TCP\_OTHER}/\texttt{UDP\_OTHER}.
+
+\begin{table}[htbp]
+\centering
+\caption{Temporal-split retrain F1 vs.\ the clean-test random-split
+reference F1 used throughout Section~\ref{sec:experiments}.}
+\label{tab:temporal_split}
+\begin{tabular}{lccc}
+\toprule
+Protocol & Temporal F1 & Random-split F1 & $\Delta$ \\
+\midrule
+HTTP       & 0.9970 & 0.9999 & $-0.0029$ \\
+DNS        & 0.9970 & 1.0000 & $-0.0030$ \\
+SSH        & 1.0000 & 1.0000 & $\phantom{-}0.0000$ \\
+FTP        & 1.0000 & 1.0000 & $\phantom{-}0.0000$ \\
+TCP\_OTHER & 0.9908 & 1.0000 & $-0.0092$ \\
+UDP\_OTHER & 0.9786 & 1.0000 & $-0.0214$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Feature-leakage screening (mutual information).}
+Training-set mutual information $I(x_j;y)$ between each of the 83
+features and the label was computed per protocol; features whose MI
+approaches the label's own entropy $H(y)$ act as a near-deterministic
+proxy rather than a genuine detection signal. The top-ranked feature per
+protocol is: \texttt{Fwd Seg Size Min} (HTTP, $I/H(y){=}1.14$),
+\texttt{Fwd Init Win Bytes} (DNS, $1.10$), \texttt{Bwd Init Win Bytes}
+(SSH, $1.01$), \texttt{Fwd Seg Size Min} (FTP, $1.03$),
+\texttt{Dst Port} (TCP\_OTHER, $1.02$), and
+\texttt{Total Length of Fwd Packet} (UDP\_OTHER, $1.02$).
+$I/H(y)$ ratios at or slightly above 1.0 for the top 5--10 features on
+every protocol (full ranking in supplementary material) indicate that a
+small number of flow-level features are near-deterministic for the label
+in CIC-IDS-2018; ratios exceeding 1.0 are a finite-sample estimator
+artifact of the $k$-NN mutual-information estimator on continuous
+features rather than a literal violation of $I\le H(y)$, but the
+qualitative conclusion — several individual CICFlowMeter features are
+strongly, almost trivially, predictive on this dataset — stands
+independent of the estimator's small positive bias. This is consistent
+with, and a partial explanation for, the near-ceiling F1 reported
+throughout: part of the task's apparent difficulty is absorbed by a
+handful of features rather than requiring the full 83-dimensional
+representation, a property of CIC-IDS-2018's synthetic generation rather
+than of the detector. The \texttt{Dst Port} entry for
+\texttt{TCP\_OTHER} is the clearest instance: within a catch-all stratum
+that is defined by \emph{not} having a fixed application-layer protocol,
+the destination port is close to a label proxy for the Botnet Ares C\&C
+family. Retraining \texttt{TCP\_OTHER} with \texttt{Dst Port} removed is
+identified as a required robustness check in Section~\ref{sec:conclusion}.
+
+\noindent\textbf{SMOTE ablation.}
+Table~\ref{tab:smote_ablation} confirms that SMOTE oversampling
+(train-partition only, as already implemented) has negligible effect on
+held-out F1 ($|\Delta F1|\le0.0001$ on every protocol); its role is
+class-balance regularization during training, not a source of the
+reported test performance.
+
+\begin{table}[htbp]
+\centering
+\caption{With- vs.\ without-SMOTE F1 on the held-out (unaffected) test
+split. SMOTE is applied to the training partition only in both the
+original pipeline and this ablation.}
+\label{tab:smote_ablation}
+\begin{tabular}{lccc}
+\toprule
+Protocol & F1 (with SMOTE) & F1 (no SMOTE) & $\Delta$ \\
+\midrule
+HTTP       & 0.99981 & 0.99971 & $+0.00010$ \\
+DNS        & 0.99999 & 0.99999 & $\phantom{+}0.00000$ \\
+SSH        & 1.00000 & 1.00000 & $\phantom{+}0.00000$ \\
+FTP        & 1.00000 & 1.00000 & $\phantom{+}0.00000$ \\
+TCP\_OTHER & 0.99998 & 0.99993 & $+0.00005$ \\
+UDP\_OTHER & 0.99999 & 0.99999 & $\phantom{+}0.00000$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Summary.} The audit substantiates, rather than
+undermines, most of the paper's near-perfect F1 claims: duplication is
+negligible outside \texttt{FTP}, temporal drift is modest
+(worst case \texttt{UDP\_OTHER}, $-2.1$pp) and results stay
+within-distribution, and SMOTE is confirmed not to be an artifact of
+test-set contamination. The two substantive caveats are
+\texttt{FTP}'s low behavioral diversity (Table~\ref{tab:dup_audit}) and
+the near-deterministic top features on every protocol
+(this subsection), both of which are dataset properties of CIC-IDS-2018
+rather than of \textsc{HADES}, and are stated here rather than implied
+by the headline numbers alone.
+
+\subsection{Cross-Dataset Evaluation}
+\label{subsec:exp_crossdataset}
+
+Both CIC-IDS-2017 and CIC-IDS-2018 are extracted by CICFlowMeter.
+CIC-IDS-2018 yields $d{=}83$ features; CIC-IDS-2017 yields $d{=}78$
+features. The 5 missing features are zero-padded to produce a compatible
+$d{=}83$ input vector, bypassing the internal preprocessing pipeline to
+avoid a second normalizer application.
+\textsc{HADES} Tier-1 detectors are evaluated zero-shot on CIC-IDS-2017,
+and the total F1 degradation is decomposed into two additive components:
+\begin{equation}
+    \Delta_{\mathrm{total}}
+    \;=\;
+    \underbrace{\Delta_{\mathrm{dist}}}_{\text{distribution shift}}
+    \;+\;
+    \underbrace{\Delta_{\mathrm{norm}}}_{\text{normalizer mismatch}}.
+\end{equation}
+
+\textbf{Experimental design.}
+Two conditions isolate each component:
+\begin{itemize}
+  \item \textbf{Condition A} — CIC-IDS-2017 flows normalized by the
+        CIC-IDS-2017 Quantile Transformer: captures $\Delta_{\mathrm{total}}$.
+  \item \textbf{Condition B} — CIC-IDS-2017 raw features processed through
+        the CIC-IDS-2018 preprocessing pipeline and normalized by the
+        CIC-IDS-2018 Quantile Transformer directly (no transform inversion):
+        eliminates normalizer mismatch, giving a direct measure of
+        $\Delta_{\mathrm{dist}}$.
+\end{itemize}
+$\Delta_{\mathrm{norm}}$ is then derived exactly as
+$\Delta_{\mathrm{total}} - \Delta_{\mathrm{dist}}$.
+
+\textbf{Results.}
+Table~\ref{tab:cross_dataset} reports per-protocol values with 95\%
+bootstrap CIs ($N{=}1{,}000$ resamples).
+Protocol-weighted means reveal near-complete collapse under zero-shot
+transfer: $\Delta_{\mathrm{total}}{=}{-}0.962$ on clean traffic and
+$\Delta_{\mathrm{total}}^{\mathrm{adv}}{=}{-}0.980$ on adversarial inputs
+(mean over FGSM, PGD-7, PGD-20, APGD-CE at $\varepsilon{=}0.1$).
+In both cases, traffic-distribution shift accounts for 98\% of the gap
+($\Delta_{\mathrm{dist}}{=}{-}0.943$,
+$\Delta_{\mathrm{dist}}^{\mathrm{adv}}{=}{-}0.956$), while normalizer
+mismatch is negligible ($\Delta_{\mathrm{norm}}{\approx}{-}0.02$).
+
+Applying a dataset-specific Quantile Transformer would therefore close
+only 2\% of the gap; domain-invariant representation learning
+(IRM~\cite{arjovsky2019invariant},
+DANN~\cite{ganin2016domainadversarial}) is necessary and is addressed as
+Future Work~(ii) in Section~\ref{sec:conclusion}.
+
+\begin{table}[htbp]
+\centering
+\caption{Zero-shot F1 degradation on CIC-IDS-2017, decomposed into
+traffic-distribution shift ($\Delta_{\mathrm{dist}}$, Condition~B
+$-$ in-distribution) and normalizer mismatch ($\Delta_{\mathrm{norm}}$,
+derived). All in-distribution F1 values are 1.0000; negative deltas
+indicate degradation.}
+\label{tab:cross_dataset}
+\begin{tabular}{lcccc}
+\toprule
+Protocol
+  & F1$_{\text{Cond\,A}}$
+  & F1$_{\text{Cond\,B}}$
+  & $\Delta_{\mathrm{dist}}$
+  & $\Delta_{\mathrm{norm}}$ \\
+\midrule
+DNS        & 0.0000 & 0.2411 & $-0.759$ & $-0.241$ \\
+FTP        & 0.0000 & 0.0000 & $-1.000$ & $+0.000$ \\
+HTTP       & 0.0630 & 0.0185 & $-0.982$ & $+0.045$ \\
+SSH        & 0.0000 & 0.0000 & $-1.000$ & $+0.000$ \\
+TCP\_OTHER & 0.0024 & 0.0000 & $-1.000$ & $+0.002$ \\
+UDP\_OTHER & 0.1837 & 0.0041 & $-0.996$ & $+0.180$ \\
+\midrule
+Wtd.\ mean & --- & --- & $-0.943$ & $-0.020$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Target-domain LoRA fine-tuning.}
+To test whether the zero-shot collapse of Table~\ref{tab:cross_dataset}
+can be practically remediated, LoRA parameters only (the same
+parameter-efficient philosophy as the main pipeline, starting from the
+deployed checkpoint) were fine-tuned on 1\%, 5\%, and 10\% labeled
+CIC-IDS-2017 target-domain data (Condition~B normalization), with a fixed
+held-out 30,000-flow target-test split shared across all fractions so the
+comparison is apples-to-apples.
+Table~\ref{tab:cross_adapt} shows that LoRA-only fine-tuning does
+\emph{not} meaningfully remediate the collapse: at 10\% labeled data,
+F1 remains $\le0.021$ on \texttt{HTTP}, exactly $0.000$ on \texttt{SSH},
+$\le0.001$ on \texttt{FTP}, $\le0.002$ on \texttt{TCP\_OTHER}, and
+$\le0.004$ on \texttt{UDP\_OTHER}; only \texttt{DNS} shows a
+non-negligible level ($0.327$ at 10\%, up from $0.296$ zero-shot on this
+same 30,000-flow target-test split; the full-split Condition~B value in
+Table~\ref{tab:cross_dataset} is $0.241$), still
+far below the $\ge0.994$ in-distribution baseline.
+This is a negative result reported as such: naive parameter-efficient
+fine-tuning is insufficient, and it strengthens rather than replaces the
+case for domain-invariant representation learning (IRM, DANN) as the
+required next step. The deployment and generalization claims of this
+paper remain strictly limited to CIC-IDS-2018; cross-dataset adaptation
+is an open research problem, not a solved extension, and is stated as
+such in Section~\ref{sec:conclusion}.
+
+\begin{table}[htbp]
+\centering
+\caption{Target-domain LoRA fine-tuning on CIC-IDS-2017 (fixed
+30,000-flow held-out target test per protocol). The frac.\ $=0$ column is
+the zero-shot F1 of the same deployed checkpoint measured \emph{on this
+30,000-flow target-test split}, not on the full-split evaluation of
+Table~\ref{tab:cross_dataset}; the two therefore differ numerically
+(e.g.\ \texttt{DNS} $0.2964$ here vs.\ $0.2411$ in
+Table~\ref{tab:cross_dataset}, Condition~B). All four columns of this
+table share one split so that the fine-tuning comparison is
+self-consistent.}
+\label{tab:cross_adapt}
+\begin{tabular}{lcccc}
+\toprule
+Protocol & 0\% (zero-shot) & 1\% & 5\% & 10\% \\
+\midrule
+HTTP       & 0.0024 & 0.0024 & 0.0074 & 0.0205 \\
+DNS        & 0.2964 & 0.3068 & 0.2960 & 0.3271 \\
+SSH        & 0.0000 & ---    & 0.0000 & 0.0000 \\
+FTP        & 0.0004 & ---    & 0.0004 & 0.0005 \\
+TCP\_OTHER & 0.0000 & 0.0000 & 0.0000 & 0.0017 \\
+UDP\_OTHER & 0.0024 & 0.0023 & 0.0047 & 0.0044 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparison with State-of-the-Art}
+\label{subsec:sota}
+
+Table~\ref{tab:sota} positions \textsc{HADES} against representative NIDS
+on CIC-IDS-2018.
+On clean F1, \textsc{HADES} achieves a traffic-weighted mean of
+$\mathbf{0.997}$, comparable to CNN-BiLSTM
+($1.000$~\cite{hnamte2024}, though likely inflated by CICFlowMeter label
+noise) and above FFNN ($0.948$~\cite{ffnn2025etasr}), Transformer
+($0.939$~\cite{longetal2024transformer}), and the CIC-IDS-2017/2018
+ensemble of Omotayo et al.\ ($0.940$~\cite{ensemble2025isa}).
+
+On adversarial robustness, \textsc{HADES} reports F1~$\mathbf{0.996}$ and
+$\mathcal{R}_{\mathrm{portfolio}}{=}99.92\%$ over nine white-box strategies
+at $\varepsilon{=}0.1$. The evaluation \emph{protocol} (nine attack
+strategies, worst-case portfolio robustness, six protocol strata) is
+broader than the single- or few-strategy evaluations reported for the
+baselines below; this is a difference in evaluation scope, not a
+controlled result showing \textsc{HADES} is more robust than prior work,
+since the underlying numbers are not obtained under matched
+protocols, features, or attack implementations (see the paragraph below).
+EAT~\cite{affan2024eat} reports $0.9961$ at $\varepsilon{=}0.1$ under a
+single fixed PGD strategy; at $\varepsilon{=}0.3$--$0.5$ it degrades to
+$0.791$--$0.433$ while \textsc{HADES} maintains $0.969$--$0.626$ under
+its own nine-strategy pool — a comparison of numbers computed under
+different attack pools, and therefore suggestive rather than
+demonstrative of a robustness advantage.
+
+GADoT~\cite{abdelaty2021gadot} achieves F1\,$>0.98$ on a single attack
+family with no strategy-distribution gap measurement.
+Table~\ref{tab:sota} is explicitly \emph{indicative}, not a controlled
+head-to-head comparison: entries differ in protocols evaluated,
+preprocessing pipeline, feature space, and attack budget, and the
+numbers should not be interpreted as a performance ranking. A controlled
+comparison would require reimplementing representative baselines (unified
+Transformer, fixed-PGD adversarial training, random multi-attack
+training, EAT) under the same splits, feature representation,
+perturbation budgets, attack iterations, and evaluation sample sizes;
+this reimplementation is left as future work, and until it is done, no
+superiority claim relative to prior systems is made.
+
+\begin{table}[htbp]
+\centering
+\caption{Comparison with representative NIDS on CIC-IDS-2018.
+$\dagger$~not evaluated adversarially.
+$\ddagger$~single-strategy evaluation only.
+$^\S$~weighted-average accuracy; ---: F1 unavailable.}
+\label{tab:sota}
+\begin{tabular}{llcccl}
+\toprule
+System & Model & Clean F1 & Adv F1 & $\varepsilon$ & Adv Method \\
+\midrule
+FFNN~\cite{ffnn2025etasr}                  & Single       & 0.948      & $\dagger$            & --- & --- \\
+Transformer~\cite{longetal2024transformer} & Single       & 0.939      & $\dagger$            & --- & --- \\
+CNN-BiLSTM~\cite{hnamte2024}               & Single       & 1.000      & $\dagger$            & --- & --- \\
+Ensemble~\cite{ensemble2025isa}            & Ensemble     & 0.940      & $\dagger$            & --- & --- \\
+GADoT~\cite{abdelaty2021gadot}             & +Adv.\ Train & ${>}0.98$  & ${>}0.98\ddagger$    & DDoS & GAN \\
+EAT~\cite{affan2024eat}                    & +Adv.\ Train & ---        & $0.9961\ddagger$     & 0.1 & Fixed PGD \\
+Ensemble Def.~\cite{ensemble2025}          & +Adv.\ Train & $0.988^\S$ & ${\sim}0.87\ddagger$ & --- & Single \\
+\midrule
+\textbf{HADES} & Stratified+Cascade & \textbf{0.997} & \textbf{0.996} & 0.1 & 9-strategy worst-case \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+% ══════════════════════════════════════════════════════════════════════════
+\section{Conclusion and Future work}
+\label{sec:conclusion}
+% ══════════════════════════════════════════════════════════════════════════
+
+This paper presents \textsc{HADES}, the first network intrusion detection 
+framework to jointly address three challenges that prior systems handle separately: 
+robustness against a strategy-adaptive adversary, cost-efficient multi-tier routing, 
+and protocol-specialized detection. Each pillar targets a distinct term 
+of the minimax surrogate (Equation~\eqref{eq:simplified}) and delivers measurable, 
+independently verifiable gains.
+
+\textbf{Pillar~1 — Protocol stratification} yields a confounded mean
+advantage $\Delta\Phi{=}+0.043$ over the unified baseline (an upper bound
+on the pure effect; the matched-condition effect is $+0.0003$ and not
+statistically significant), with gains concentrated on the most
+heterogeneous protocols (\texttt{TCP\_OTHER}: $+0.21$; \texttt{SSH}:
+$+0.03$).
+
+\textbf{Pillar~2 — Co-evolutionary hardening} achieves a clean and
+adversarial F1 of $0.9998$ at $\varepsilon{=}0.1$ over nine white-box
+attack strategies, with worst-case portfolio robustness
+$\mathcal{R}_{\mathrm{portfolio}}{=}99.92\%$, and reduces the
+strategy-distribution gap by up to $74\times$ on \texttt{DNS} and
+$39\times$ on \texttt{SSH}.
+At higher budgets ($\varepsilon{=}0.5$), \textsc{HADES} maintains a
+$+0.193$ F1 advantage over EAT trained at $\varepsilon{=}0.30$;
+budget-matched baselines trained directly at $\varepsilon{=}0.50$ remain
+stronger at that fixed budget (Section~\ref{subsec:exp_p2}).
+
+\textbf{Pillar~3 — Confidence-gated cascade} holds traffic-weighted mean
+inference cost at $5.4$~ms on clean traffic, routing five of six protocols
+entirely through Tier~1, and delivers a $33.4\times$ speedup over full
+Tier-2 routing under adversarial inputs.
+
+All results carry 95\% bootstrap confidence intervals (max width $0.0007$)
+on CIC-IDS-2018. Two limitations constrain the scope of these claims: the
+threat model is \emph{white-box only}, and all evaluations are on a
+single controlled-environment dataset.
+Critically, zero-shot transfer to CIC-IDS-2017 collapses performance
+(mean $\Delta_{\mathrm{total}}{=}{-}0.96$;
+Section~\ref{subsec:exp_crossdataset}), with $98\%$ of the gap
+attributable to traffic-distribution shift rather than normalizer
+mismatch; \textsc{HADES} does not generalize across datasets without
+domain adaptation and should presently be regarded as a
+within-distribution defense.
+The reported F1-score values are worst-case bounds within the
+$\ell_\infty$ ball and should not be interpreted as guarantees
+against physically craftable adversarial traffic or under real-world
+distribution shift.
+Three further limitations, surfaced by the extended round-2 evaluation,
+qualify the scope of these claims. First, feasibility-projected robustness
+(Section~\ref{subsec:exp_gap}) holds at $\varepsilon\le0.1$ across all
+protocols but breaks down materially on \texttt{HTTP}/\texttt{TCP\_OTHER}
+at $\varepsilon{=}0.3$ (up to $-0.215$ F1 under PGD-20), so the
+$\ell_\infty$-ball robustness claim should not be extrapolated to high
+budgets on heterogeneous strata without a constraint-aware attack.
+Second, the Exp3 rate amplifier $c{=}3$ shows a non-zero training-collapse
+frequency ($1/6$ short-horizon runs) that is more stable at $c{=}1$
+(Section~\ref{subsec:exp_p2}); the deployed pipeline's checkpoint-selection
+safeguard bounds, but does not eliminate, this risk. Third, LoRA-only
+target-domain fine-tuning (Section~\ref{subsec:exp_crossdataset}) fails to
+remediate cross-dataset collapse even at 10\% labeled data, and the
+\texttt{FTP} stratum's near-perfect F1 is partly attributable to low
+behavioral diversity rather than pure generalization
+(Section~\ref{subsec:exp_integrity}).
+
+% ══════════════════════════════════════════════════════════════════════════
+%\section{Future Work}
+%\label{sec:future_work}
+% ══════════════════════════════════════════════════════════════════════════
+
+The following eleven research directions are identified, extending \textsc{HADES} 
+toward production deployment and stronger formal foundations, ordered by operational consequence.
+
+\begin{enumerate}
+    \item \textbf{Black-box adaptive adversaries}: The Red-Blue loop uses 
+	only white-box attacks. Extending the Red Agent to query-based strategies 
+	(e.g., Square Attack~\cite{andriushchenko2020square}) is necessary for the 
+	robustness guarantee to hold against realistically deployed adversaries 
+	without gradient access.
+
+    \item \textbf{Cross-dataset generalization}: Zero-shot transfer to CIC-IDS-2017 
+	degrades F1 by $0.96$ on average, with 98\% attributable to traffic-distribution 
+	shift. Closing this gap requires domain-invariant representation learning via 
+	IRM~\cite{arjovsky2019invariant} or DANN~\cite{ganin2016domainadversarial}, 
+	with validation on UNSW-NB15 and CICIOT-2023.
+    
+    \item  \textbf{Intra-protocol heterogeneity}: The catch-all strata (\texttt{TCP\_OTHER}, 
+	\texttt{UDP\_OTHER}) aggregate multiple application-layer protocols, violating 
+	the distributional coherence of $\Ddata_p$. The gate-mode collapse (F1$=$0.0008) 
+	confirms underlying multi-modality. Finer sub-protocol clustering or a 
+	mixture-of-experts detector with a learned gating function is the natural extension.
+
+    \item \textbf{Joint optimization of $\rho$ and $\F$}: The current decomposition 
+	hardens $\F$ first and calibrates $\rho$ post-hoc. A fully coupled solution 
+	via Gumbel-softmax~\cite{jang2017categorical} or the straight-through 
+	estimator~\cite{bengio2013estimating} would close the gap between 
+	Equation~\eqref{eq:hades} and the operational surrogate~\eqref{eq:simplified}.
+
+    \item \textbf{Calibrated epistemic uncertainty for routing}: The confidence 
+	proxy $u_p(x)$ can be miscalibrated on adversarially crafted inputs 
+	where $f_p(x)$ is confidently incorrect. Replacing it with deep ensemble 
+	variance~\cite{lakshminarayanan2017simple} or conformal scores~\cite{angelopoulos2023conformal} 
+	would reduce under-escalation at a modest latency cost.
+
+    \item \textbf{Gradient obstacle on the F1 objective}: The hard 
+	classifier $h_{f_p,\tau}$ makes Equation~\eqref{eq:hades} non-differentiable. 
+	Randomized smoothing~\cite{cohen2019certified} would provide differentiable 
+	lower bounds, though adapting $\ell_2$ certificates to the $\ell_\infty$ 
+	perturbation model of network flows is non-trivial.
+    
+    \item \textbf{Two-player regret bound for the Red-Blue loop}: The Exp3 
+	bound assumes a passive reward environment, but the Blue Agent actively 
+	modifies $f_p^{(t)}$ in response to Red Agent selections, making rewards 
+	endogenous. A formal treatment via no-regret dynamics in zero-sum 
+	games~\cite{freund1999adaptive,lockhart2019computing} is required to give 
+	Pillar~2 a fully game-theoretic guarantee.
+
+    \item \textbf{Constraint-aware feasibility attack}: The feasibility projection 
+	of Section~\ref{subsec:exp_gap} enforces only per-feature empirical range, 
+	not integer packet counts, duration--rate consistency, forward/backward-flow 
+	relationships, or TCP-flag logic. A raw-feature-space attack respecting 
+	these relational constraints is required to close the gap exposed at 
+	$\varepsilon{=}0.3$ on \texttt{HTTP}/\texttt{TCP\_OTHER} (Section~\ref{subsec:exp_gap}).
+
+    \item \textbf{Controlled baseline reimplementation}: Table~\ref{tab:sota} 
+	is an indicative, cross-paper comparison. Reimplementing unified-Transformer, 
+	fixed-PGD, random multi-attack, and EAT baselines under matched splits, 
+	features, attack budgets, and sample sizes is required before any comparative 
+	robustness claim relative to prior systems can be made.
+
+    \item \textbf{Validation on contemporary traffic corpora}: The evaluation 
+	is confined to CIC-IDS-2018 for the reasons given in Section~\ref{sec:experiments}, 
+	but the protocol mix of that capture predates the current prevalence of 
+	encrypted, IoT, and 5G/6G traffic. Re-instantiating the six-stratum partition on 
+	recent corpora (CIC-IoT-2023, UNSW-NB15, and successor CIC releases), 
+	and re-running the full three-pillar pipeline there, is required before any 
+	claim of contemporary operational relevance. Recent CMES work on split-attention 
+	Transformer detection~\cite{zhu2025splitattention} and Wasserstein-GAN/autoencoder 
+	IoT detection~\cite{alshehri2025wgan} provides natural comparison points for that re-evaluation.
+
+    \item \textbf{Leakage-controlled retraining}: The mutual-information screening 
+	of Section~\ref{subsec:exp_integrity} identifies near-deterministic features on 
+	every stratum, most starkly \texttt{Dst Port} on \texttt{TCP\_OTHER}. Retraining 
+	each detector with its top-MI features ablated, and reporting the resulting F1 drop, 
+	would separate the share of measured performance carried by genuine multivariate 
+	flow structure from the share carried by a small number of label-proxy columns.
+
+\end{enumerate}
+
+
+%=================================================================
+% Back matter — TSP macros
+%=================================================================
+
+\acknowledgement{Not applicable.}
+
+\authorcontributions{\textbf{Abdelouahid Derhab:} conceptualization and methodology, 
+funding acquisition, writing---original draft, 
+\textbf{Adlen Kerboua:} software, investigation,  data curation, formal analysis, 
+writing---original draft, 
+\textbf{Noureddine Seddari:} formal analysis, writing---review and editing, 
+\textbf{Anis Haniche:} conceptualization, methodology, formal analysis, 
+\textbf{Mohammad Mehedi Hassan:} writing---review and editing. All authors 
+reviewed the results and approved the final version of the manuscript.}
+
+\availabilityofdataandmaterials{CIC-IDS-2018 is publicly available from 
+the Canadian Institute
+for Cybersecurity at \url{https://www.unb.ca/cic/datasets/ids-2018.html}.
+Processed protocol-stratified splits and pre-trained model checkpoints will
+be deposited in a public repository (Zenodo or equivalent) and assigned a
+persistent DOI upon acceptance.
+The full implementation is provided as Supplementary Data and will be
+deposited in a public repository upon acceptance.
+The architecture is fully reproducible from a single Jupyter notebook; minor
+run-to-run variance due to GPU non-determinism is reported via the bootstrap
+confidence intervals.}
+
+\ethicsapproval{Not applicable.}
+
+\conflictsofinterest{The author(s) declare(s) no conflicts of interest to
+report regarding the present study.}
+
+%=================================================================
+% References — Vancouver style
+%=================================================================
+\reftitle{References}
+\begin{thebibliography}{99}
+
+\bibitem{ennaji2024robustness}
+Ennaji S, De Gaspari F, Hitaj D, Kbidi A, Mancini LV.
+Adversarial challenges in network intrusion detection systems:
+Research insights and future prospects.
+\revision{IEEE Access, 2025. }
+[\href{https://doi.org/10.1109/ACCESS.2025.3600984}{CrossRef}]
+
+\bibitem{tafreshian2025defensive}
+Tafreshian B, Zhang S.
+A defensive framework against adversarial attacks on machine
+learning-based network intrusion detection systems.
+\revision{IEEE 23rd International Conference on Trust, Security and Privacy 
+in Computing and Communications (TrustCom); 2024 Dec 17; pp. 2436--2441.}
+[\href{https://doi.org/10.1109/TrustCom63139.2024.00337}{CrossRef}]
+
+\bibitem{c2tids2024}
+Yassine HAK, Saleh ME, Nakhal BE, Chakik AE.
+Centralized Two-Tiered Tree-Based Intrusion-Detection System (C2T-IDS).
+IoT. 2025;6(4):67.
+[\href{https://doi.org/10.3390/iot6040067}{CrossRef}]
+
+\bibitem{abdelaty2021gadot}
+Abdelaty M, Scott-Hayward S, Doriguzzi-Corin R, Siracusa D.
+GADoT: GAN-based adversarial training for robust DDoS attack detection.
+In: Proc. IEEE Conf. Commun. Netw. Secur. (CNS); 2021 Oct 4--6;
+Tempe, AZ, USA. pp. 119--127.
+[\href{https://doi.org/10.1109/CNS53000.2021.9705040}{CrossRef}]
+
+\bibitem{affan2024eat}
+Affan AM.
+Evolving adversarial training (EAT) for AI-powered intrusion detection systems.
+Am J Comput Sci Technol. 2024;7(3):115--121.
+[\href{https://doi.org/10.11648/j.ajcst.20240703.16}{CrossRef}]
+
+\bibitem{ensemble2025}
+Awad Z, Zakaria M, Hassan R.
+An enhanced ensemble defense framework for boosting adversarial robustness
+of intrusion detection systems.
+Sci Rep. 2025;15:14177.
+[\href{https://doi.org/10.1038/s41598-025-94023-z}{CrossRef}]
+
+\bibitem{metaids2024}
+Niknami N, Mahzoon V, Wu J.
+Meta-IDS: A multi-stage deep intrusion detection system with optimal CPU usage.
+In: Proc. IEEE Int. Conf. Mach. Comput. (ICMC); 2024. pp. 74--83.
+[\href{https://doi.org/10.1109/ICMC60390.2024.00015}{CrossRef}]
+
+\bibitem{securebert}
+Aghaei E, Niu X, Shadid W, Al-Shaer E.
+SecureBERT: A domain-specific language model for cybersecurity.
+In: Security and Privacy in Communication Networks: 18th EAI Int. 
+Conf. SecureComm Cham: Springer; 2023. pp. 39--56.
+[\href{https://doi.org/10.1007/978-3-031-25538-0_3}{CrossRef}]
+
+\bibitem{hu2022lora}
+Hu EJ, Shen Y, Wallis P, Allen-Zhu Z, Li Y, Wang S, et al.
+LoRA: Low-rank adaptation of large language models.
+In: Proc. 10th Int. Conf. Learn. Represent. (ICLR); 2022 Apr 25--29;
+Virtual.
+[\href{https://doi.org/10.48550/arXiv.2106.09685}{CrossRef}]
+
+\bibitem{auer2002nonstochastic}
+Auer P, Cesa-Bianchi N, Freund Y, Schapire RE.
+The nonstochastic multiarmed bandit problem.
+SIAM J Comput. 2002;32(1):48--77.
+[\href{https://doi.org/10.1137/S0097539701398375}{CrossRef}]
+
+\bibitem{zhang2019theoretically}
+Zhang H, Yu Y, Jiao J, Xing EP, El Ghaoui L, Jordan MI.
+Theoretically principled trade-off between robustness and accuracy.
+In: Proc. 36th Int. Conf. Mach. Learn. (ICML); 2019 Jun 9--15;
+Long Beach, CA, USA. pp. 7472--7482.
+[\href{https://doi.org/10.48550/arXiv.1901.08573}{CrossRef}]
+
+\bibitem{alshehri2025wgan}
+Alshehri MS, Saidani O, Malwi WA, Asiri F, Latif S, Khattak AA, et al.
+A hybrid Wasserstein GAN and autoencoder model for robust intrusion
+detection in IoT. Comput Model Eng Sci. 2025;143(3):3899--3920.
+[\href{https://doi.org/10.32604/cmes.2025.064874}{CrossRef}]
+
+\bibitem{cohen2019certified}
+Cohen J, Rosenfeld E, Kolter Z.
+Certified adversarial robustness via randomized smoothing.
+In: Proc. 36th Int. Conf. Mach. Learn. (ICML); 2019 Jun 9--15;
+Long Beach, CA, USA. pp. 1310--1320.
+[\href{https://doi.org/10.48550/arXiv.1902.02918}{CrossRef}]
+
+\bibitem{elkan2001foundations}
+Elkan C.
+The foundations of cost-sensitive learning.
+In: Proc. 17th Int. Joint Conf. Artif. Intell. (IJCAI); 2001 Aug 4--10;
+Seattle, WA, USA. pp. 973--978.
+[\href{https://doi.org/10.5555/1642194.1642224}{CrossRef}]
+
+\bibitem{llmids2024}
+Adjewa F, Esseghir M, Merghem-Boulahia L.
+LLM-based continuous intrusion detection framework for next-gen networks.
+\revision{International Wireless Communications and Mobile Computing (IWCMC); 2024; pp. 1198--1203}.
+[\href{https://doi.org/10.1109/IWCMC65282.2025.11059643}{CrossRef}]
+
+\bibitem{sana2024vit}
+Sana L, Nazir MM, Yang J, Hussain L, Chen YL, Ku CS, et al.
+Securing the IoT cyber environment: enhancing intrusion anomaly detection
+with vision transformers. IEEE Access. 2024;12:82443--82468.
+[\href{https://doi.org/10.1109/ACCESS.2024.3404778}{CrossRef}]
+
+\bibitem{zhu2025splitattention}
+Zhu G, Yu Y, Deng X, Dai Y, Li Z. A hybrid split-attention and transformer
+architecture for high-performance network intrusion detection.
+Comput Model Eng Sci. 2025;145(3):4317--4348.
+[\href{https://doi.org/10.32604/cmes.2025.074349}{CrossRef}]
+
+\bibitem{yang2025}
+Yang J, Govindarajan V, Por LY, Shaikh ZA, Xin Q, Bhattacharya P, et al.
+DDoS attack detection in consumer IoT-based healthcare systems using
+improved off-policy proximal policy optimization and generative
+adversarial network. IEEE Trans Consum Electron. 2025;71(4):11662--11675.
+[\href{https://doi.org/10.1109/TCE.2025.3605098}{CrossRef}]
+
+\bibitem{khan2019insider}
+Khan AY, Latif R, Latif S, Tahir S, Batool G, Saba T.
+Malicious insider attack detection in IoTs using data analytics.
+IEEE Access. 2020;8:11743--11753.
+[\href{https://doi.org/10.1109/ACCESS.2019.2959047}{CrossRef}]
+
+\bibitem{mallikarjun2026}
+Mallikarjun A, Patro P.
+Hybrid data balancing with MLP probabilities-based categorical boosting
+model for robust intrusion detection system in IoT environment.
+Syst Soft Comput. 2026.
+[\href{https://doi.org/10.1016/j.sasc.2026.200443}{CrossRef}]
+
+\bibitem{ragunthar2026vanet}
+Ragunthar T, Annie Christila S, Jyoshna B, Loganathan M, et al.
+Machine learning-driven intrusion detection systems for anomaly detection
+in vehicular ad-hoc networks. Trans Emerg Telecommun Technol. 2026.
+[\href{https://doi.org/10.1002/ett.70363}{CrossRef}]
+
+\bibitem{irislab2024}
+Cantone M, Marrocco C, Bria A.
+Machine learning in network intrusion detection: A cross-dataset
+generalization study.
+IEEE Access. 2024;12:144489--144508.
+[\href{https://doi.org/10.1109/ACCESS.2024.3472907}{CrossRef}]
+
+\bibitem{eada2024}
+Guerziz I, El Houda ZA, Le LB.
+Enhanced adversarial domain adaptation for intrusion detection systems.
+In: Proc. 21st Int. Conf. Wirel. Mob. Comput. Netw. Commun. (WiMob); 2025.
+pp. 1--6.
+[\href{https://doi.org/10.1109/WiMob66857.2025.11257501}{CrossRef}]
+
+\bibitem{vaswani2017attention}
+Vaswani A, Shazeer N, Parmar N, Uszkoreit J, Jones L, Gomez AN, et al.
+Attention is all you need.
+In: Proc. 31st Conf. Neural Inf. Process. Syst. (NeurIPS); 2017 Dec 4--9;
+Long Beach, CA, USA.
+[\href{https://doi.org/10.48550/arXiv.1706.03762}{CrossRef}]
+
+\bibitem{bubeckCesaBianchi2012}
+Bubeck S, Cesa-Bianchi N.
+Regret analysis of stochastic and nonstochastic multi-armed bandit problems.
+Found Trends Mach Learn. 2012;5(1):1--122.
+[\href{https://doi.org/10.1561/2200000024}{CrossRef}]
+
+\bibitem{sharafaldin2018cicids2018}
+Sharafaldin I, Lashkari AH, Ghorbani AA.
+Toward generating a new intrusion detection dataset and intrusion traffic
+characterization.
+In: Proc. 4th Int. Conf. Inf. Syst. Secur. Priv. (ICISSP); 2018 Jan 22--24;
+Funchal, Portugal. pp. 108--116.
+[\href{https://doi.org/10.5220/0006639801080116}{CrossRef}]
+
+\bibitem{chawla2002smote}
+Chawla NV, Bowyer KW, Hall LO, Kegelmeyer WP.
+SMOTE: Synthetic minority over-sampling technique.
+J Artif Intell Res. 2002;16:321--357.
+[\href{https://doi.org/10.1613/jair.953}{CrossRef}]
+
+\bibitem{goodfellow2015fgsm}
+Goodfellow IJ, Shlens J, Szegedy C.
+Explaining and harnessing adversarial examples.
+In: Proc. 3rd Int. Conf. Learn. Represent. (ICLR); 2015 May 7--9;
+San Diego, CA, USA.
+[\href{https://doi.org/10.48550/arXiv.1412.6572}{CrossRef}]
+
+\bibitem{madry2018pgd}
+Madry A, Makelov A, Schmidt L, Tsipras D, Vladu A.
+Towards deep learning models resistant to adversarial attacks.
+In: Proc. 6th Int. Conf. Learn. Represent. (ICLR); 2018 Apr 30--May 3;
+Vancouver, BC, Canada.
+[\href{https://doi.org/10.48550/arXiv.1706.06083}{CrossRef}]
+
+\bibitem{dong2018mifgsm}
+Dong Y, Liao F, Pang T, Su H, Zhu J, Hu X, et al.
+Boosting adversarial attacks with momentum.
+In: Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. (CVPR); 2018 Jun
+18--22; Salt Lake City, UT, USA. pp. 9185--9193.
+[\href{https://doi.org/10.1109/CVPR.2018.00957}{CrossRef}]
+
+\bibitem{croce2020apgd}
+Croce F, Hein M.
+Reliable evaluation of adversarial robustness with an ensemble of diverse
+parameter-free attacks.
+In: Proc. 37th Int. Conf. Mach. Learn. (ICML); 2020 Jul 13--18; Virtual.
+[\href{https://doi.org/10.48550/arXiv.2003.01690}{CrossRef}]
+
+\bibitem{andriushchenko2020square}
+Andriushchenko M, Croce F, Flammarion N, Hein M.
+Square attack: A query-efficient black-box adversarial attack via random search.
+In: Proc. 16th Eur. Conf. Comput. Vis. (ECCV); 2020 Aug 23--28;
+Glasgow, UK. pp. 484--501.
+[\href{https://doi.org/10.1007/978-3-030-58592-1_29}{CrossRef}]
+
+\bibitem{arjovsky2019invariant}
+\revision{Lin Y, Dong H, Wang H, Zhang T. Bayesian invariant risk 
+minimization. In Proceedings of the IEEE/CVF Conference on Computer 
+Vision and Pattern Recognition; 2022; pp. 16021-16030}
+[\href{https://doi.org/10.1109/CVPR52688.2022.01555}{CrossRef}]
+
+\bibitem{ganin2016domainadversarial}
+Ganin Y, Ustinova E, Ajakan H, Germain P, Larochelle H, Laviolette F, et al.
+Domain-adversarial training of neural networks.
+J Mach Learn Res. 2016;17(1):59:1--59:35.
+[\href{https://doi.org/10.48550/arXiv.1505.07818}{CrossRef}]
+
+\bibitem{hnamte2024}
+Hnamte V, Hussain J.
+Dependable intrusion detection system using deep convolutional neural network:
+A novel framework and performance evaluation approach.
+Telemat Inform Rep. 2023;11:100077.
+[\href{https://doi.org/10.1016/j.teler.2023.100077}{CrossRef}]
+
+\bibitem{ffnn2025etasr}
+Bouidaine AB, Moussaoui D, Hadjila M, Ferhi W, Hachemi MH.
+Deep learning-based anomaly and intrusion detection using the
+CSE-CIC-IDS2018 dataset.
+Eng Technol Appl Sci Res. 2025;15(4):24782--24787.
+[\href{https://doi.org/10.48084/etasr.11173}{CrossRef}]
+
+\bibitem{longetal2024transformer}
+Long Z, Yan H, Shen G, Zhang X, He H, Cheng L.
+A transformer-based network intrusion detection approach for cloud security.
+J Cloud Comput. 2024;13:5.
+[\href{https://doi.org/10.1186/s13677-023-00574-9}{CrossRef}]
+
+\bibitem{ensemble2025isa}
+Omotayo OS, Abiodun O, Mebawondu JO, Akinduyite OC.
+An ensemble models to detect intrusion using CIC-IDS-2017 and CIC-IDS-2018
+as benchmarks.
+ISA J Multidiscip. 2025;2(5):14--23.
+[\href{https://doi.org/10.5281/zenodo.17073568}{CrossRef}]
+
+\bibitem{jang2017categorical}
+Jang E, Gu S, Poole B.
+Categorical reparameterization with Gumbel-softmax.
+In: Proc. 5th Int. Conf. Learn. Represent. (ICLR); 2017 Apr 24--26;
+Toulon, France.
+[\href{https://doi.org/10.48550/arXiv.1611.01144}{CrossRef}]
+
+\bibitem{bengio2013estimating}
+\revision{Lee DH, Zhang S, Fischer A, Bengio Y. Difference target 
+propagation. In Joint european conference on machine learning and 
+knowledge discovery in databases; 2015, August; pp. 498-515; Cham: 
+Springer International Publishing.}
+[\href{https://doi.org/10.1007/978-3-319-23528-8_31}{CrossRef}]
+
+\bibitem{lakshminarayanan2017simple}
+Lakshminarayanan B, Pritzel A, Blundell C.
+Simple and scalable predictive uncertainty estimation using deep ensembles.
+In: Proc. 31st Conf. Neural Inf. Process. Syst. (NeurIPS); 2017 Dec 4--9;
+Long Beach, CA, USA.
+[\href{https://doi.org/10.48550/arXiv.1612.01474}{CrossRef}]
+
+\bibitem{angelopoulos2023conformal}
+Angelopoulos AN, Bates S.
+Conformal prediction: A gentle introduction.
+Found Trends Mach Learn. 2023;16(4):494--591.
+[\href{https://doi.org/10.1561/2200000122}{CrossRef}]
+
+\bibitem{freund1999adaptive}
+Freund Y, Schapire RE.
+Adaptive game playing using multiplicative weights.
+Games Econ Behav. 1999;29(1--2):79--103.
+[\href{https://doi.org/10.1006/game.1999.0738}{CrossRef}]
+
+\bibitem{lockhart2019computing}
+Lockhart E, Lanctot M, P\'{e}rolat J, Lespiau JB, Morrill D, Timbers F, et al.
+Computing approximate equilibria in sequential adversarial games by
+exploitability descent.
+In: Proc. 28th Int. Joint Conf. Artif. Intell. (IJCAI); 2019 Aug 10--16;
+Macao, China. pp. 464--470.
+[\href{https://doi.org/10.24963/ijcai.2019/66}{CrossRef}]
+
+\end{thebibliography}
+
+\end{document}
